@@ -3,6 +3,7 @@ import { Sim, BALL, dirOf } from './sim.js';
 import { health, warnings, LASTGUN, lastSpeed } from './boss.js';
 import { LEVELS, ACTS, ENDLESS } from './levels.js';
 import { View } from './view.js';
+import { steady } from './mouse.js';
 import { prepare } from './world.js';
 import { Sound, play, music, setSong, nowPlaying, renderSong } from './audio.js';
 import { crystallise, shatter } from './crystal.js';
@@ -34,17 +35,17 @@ try { view = new View($('gl')); } catch { $('err').hidden = false; $('err').text
 view.calm = save.calm; Sound.volume(save.vol); Sound.music(save.mus);
 
 // --- Input
-const mouse = { x: 0, y: 0, down: false, armed: true, fire: false, cx: 0, cy: 0, last: null, home: false }, held = new Set(); let locked = false, lockWait = 0, wKey = 'W';
+const mouse = { x: 0, y: 0, down: false, armed: true, fire: false, cx: 0, cy: 0, last: null, home: false }, held = new Set(); const hand = steady(); let locked = false, lockWait = 0, wKey = 'W';
 navigator.keyboard?.getLayoutMap?.().then((m) => { wKey = (m.get('KeyW') || 'w').toUpperCase(); for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey; }).catch(() => {});
 function lock(n = 0) { // hides the cursor and gives raw movement. The browser refuses for about a second after Esc, so ask again; until it agrees the plain cursor steers
   const el = $('gl'); clearTimeout(lockWait); if (locked || !el.requestPointerLock) return;
   const again = () => { clearTimeout(lockWait); if (n < 6) lockWait = setTimeout(() => { if (G.state === 'play') lock(n + 1); }, 350); };
   try { el.requestPointerLock()?.catch?.(again); } catch { again(); }
 }
-document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === $('gl'); body.classList.toggle('locked', locked); if (was && !locked && G.state === 'play' && !G.ended) pause(); });
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === $('gl'); hand.reset(); body.classList.toggle('locked', locked); if (was && !locked && G.state === 'play' && !G.ended) pause(); });
 addEventListener('mousemove', (e) => {
   let dx = 0, dy = 0;
-  if (locked) { dx = e.movementX; dy = e.movementY; if (Math.abs(dx) > 400 || Math.abs(dy) > 400) return; } // some browsers report a huge jump right after locking
+  if (locked) { dx = e.movementX; dy = e.movementY; if (Math.abs(dx) > 400 || Math.abs(dy) > 400) return; [dx, dy] = hand.move(dx, dy, e.timeStamp); } // some browsers report jumps that never happened, see mouse.js
   else { if (mouse.last) { dx = e.clientX - mouse.last[0]; dy = e.clientY - mouse.last[1]; } mouse.last = [e.clientX, e.clientY]; mouse.cx = (e.clientX / innerWidth) * 2 - 1; mouse.cy = (e.clientY / innerHeight) * 2 - 1; if (Math.hypot(mouse.cx, mouse.cy) < 0.5) mouse.home = true; }
   mouse.x += dx; mouse.y += dy;
 });

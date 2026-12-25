@@ -1,5 +1,6 @@
 // npm test: proves every level can be won with one bullet, that replays are exact, and that endless mode survives abuse.
 import assert from 'node:assert/strict';
+import { steady } from '../src/mouse.js';
 import { readFileSync } from 'node:fs';
 import { LEVELS, ACTS, ENDLESS } from '../src/levels.js';
 import { Sim, CFG, BALL, ramp, sphereBox } from '../src/sim.js';
@@ -42,6 +43,13 @@ console.log('ok  all levels cleared with one round each, all positions valid');
     s.kill(s.s.en[1], 'bullet', [0, 0, 1]); s.step({ dt: 1 / 60 }); assert.equal(s.s.result, 'won'); assert.equal(s.s.eb.length, 0); console.log('ok  bullets outlive their shooter and only clear on a win');
   }
   console.log('ok  incoming bullets: hurt from the side, broken head-on, never fired at a body');
+}
+{ // the mouse: jumps that never happened are dropped, everything a hand does arrives in full
+  const feed = (list) => { const h = steady(); let t = 0, x = 0, y = 0; for (const [dx, dy, gap = 8] of list) { t += gap; const m = h.move(dx, dy, t); x += m[0]; y += m[1]; } return [x, y]; }, many = (n, m) => Array.from({ length: n }, () => m);
+  assert.deepEqual(feed([...many(10, [6, 2]), [20, 330], ...many(10, [6, 2])]), [120, 40], 'a jump in the middle of a turn'); assert.deepEqual(feed([...many(6, [0, 30]), [5, 380], ...many(3, [1, 0])]), [3, 180], 'a jump at the end of a fast turn, as in the video');
+  assert.deepEqual(feed([[0, 0], [0, 300, 900], [1, 0], [1, 0]]), [2, 0], 'a jump from rest'); assert.deepEqual(feed([[30, 0], [110, 0], [190, 5], [220, 5], [160, 0], [60, 0], [10, 0]]), [780, 10], 'a real flick');
+  assert.deepEqual(feed([[140, 0, 500], [180, 0], [90, 0], [20, 0]]), [430, 0], 'a real flick from rest'); assert.deepEqual(feed([...many(6, [25, 0]), [150, 0, 48], ...many(6, [25, 0])]), [450, 0], 'one late event after a pause of the computer'); assert.deepEqual(feed(many(50, [3, 1, 16])), [150, 50], 'calm aiming');
+  console.log('ok  mouse jumps that never happened are dropped, real flicks arrive in full');
 }
 { // headshots: more momentum, and anything worn on the head has to break first
   const shoot = (type, y, n = 1, mom = 0.1) => { const sim = new Sim({ size: [30, 9, 40], spawn: [0, 0, 18], rounds: 3, enemies: [{ type, p: [0, 0, 0], passive: 1, yaw: Math.PI }, { type: 'gun', p: [12, 0, -18], passive: 1 }] }), out = []; const e = sim.s.en[0];
