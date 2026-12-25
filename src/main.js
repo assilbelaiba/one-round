@@ -1,5 +1,5 @@
 // The conductor: reads the mouse, decides how fast time runs, steps the rules, then asks for picture and sound.
-import { Sim, BALL, dirOf } from './sim.js';
+import { Sim, BALL, CFG, dirOf } from './sim.js';
 import { health, warnings, LASTGUN, lastSpeed } from './boss.js';
 import { LEVELS, ACTS, ENDLESS } from './levels.js';
 import { View } from './view.js';
@@ -33,14 +33,14 @@ try { view = new View($('gl')); } catch { $('err').hidden = false; $('err').text
 view.calm = save.calm; Sound.volume(save.vol); Sound.music(save.mus);
 
 // --- Input
-const mouse = { x: 0, y: 0, down: false, armed: true, fire: false, cx: 0, cy: 0, last: null, home: false }, held = new Set(); let locked = false, lockFails = 0, wKey = 'W';
+const mouse = { x: 0, y: 0, down: false, armed: true, fire: false, cx: 0, cy: 0, last: null, home: false }, held = new Set(); let locked = false, lockWait = 0, wKey = 'W';
 navigator.keyboard?.getLayoutMap?.().then((m) => { wKey = (m.get('KeyW') || 'w').toUpperCase(); for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey; }).catch(() => {});
-function lock() { // hides the cursor and gives raw movement; some frames refuse it, then the plain cursor steers instead
-  if (locked || lockFails > 3) return; const el = $('gl'); if (!el.requestPointerLock) { lockFails = 9; return; }
-  try { const p = el.requestPointerLock(); p?.catch?.(() => { lockFails++; }); } catch { lockFails++; }
+function lock(n = 0) { // hides the cursor and gives raw movement. The browser refuses for about a second after Esc, so ask again; until it agrees the plain cursor steers
+  const el = $('gl'); clearTimeout(lockWait); if (locked || !el.requestPointerLock) return;
+  const again = () => { clearTimeout(lockWait); if (n < 6) lockWait = setTimeout(() => { if (G.state === 'play') lock(n + 1); }, 350); };
+  try { el.requestPointerLock()?.catch?.(again); } catch { again(); }
 }
-document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === $('gl'); body.classList.toggle('locked', locked); if (locked) lockFails = 0; if (was && !locked && G.state === 'play' && !G.ended) pause(); });
-document.addEventListener('pointerlockerror', () => { lockFails++; });
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === $('gl'); body.classList.toggle('locked', locked); if (was && !locked && G.state === 'play' && !G.ended) pause(); });
 addEventListener('mousemove', (e) => {
   let dx = 0, dy = 0;
   if (locked) { dx = e.movementX; dy = e.movementY; if (Math.abs(dx) > 400 || Math.abs(dy) > 400) return; } // some browsers report a huge jump right after locking
@@ -147,15 +147,17 @@ function playFrame(real, forced) { // forced: inputs from a test bot instead of 
   const sim = G.sim, s = sim.s, look = 0.0021 * save.sens; let dyaw = -mouse.x * look, dpitch = -mouse.y * look * (save.inv ? -1 : 1); mouse.x = mouse.y = 0;
   if (!locked && mouse.home) { const push = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.55) ** 1.4 * 7; dyaw -= push(mouse.cx) * real; dpitch -= push(mouse.cy) * real * 0.7 * (save.inv ? -1 : 1); } // no pointer lock: the screen edges keep turning (once the cursor has left the menu button and visited the middle)
   const speed = Math.hypot(dyaw, dpitch) / Math.max(real, 0.004); G.act = Math.max(G.act * Math.exp(-7 * real), Math.min(1, speed / 1.6));
-  const flying = s.mode === 'fly', wait = on('KeyW', 'ArrowUp'), hold = on('KeyW', 'ArrowUp') || (mouse.down && mouse.armed); let want, fire = false;
+  const flying = s.mode === 'fly', wait = on('KeyW', 'ArrowUp'), hold = on('KeyW', 'ArrowUp') || (mouse.down && mouse.armed); let want, fire = false, owe = 0;
   if (G.ended) want = G.ended === 'won' ? (G.endT < 0.9 ? 0.06 : 0.3) : 0.12;
   else if (flying) { // TIME: crawls while you hold still, runs while you steer or while the bullet is still turning to where you look
     const T = dirOf(s.b.yaw, s.b.pitch), off = Math.acos(Math.min(1, T[0] * s.b.d[0] + T[1] * s.b.d[1] + T[2] * s.b.d[2]));
+    owe = Math.min(off + Math.hypot(dyaw * Math.cos(s.b.pitch), dpitch), (G.owe || 0) + Math.hypot(dyaw * Math.cos(s.b.pitch), dpitch)); // how far you steered that the bullet has not turned yet
     want = hold ? 1 : 0.085 + 0.5 * Math.max(G.act, Math.min(1, off / 0.35)); if (s.b.dist < 3) want = Math.max(want, 0.45);
   } else want = wait || s.rounds <= 0 ? 1 : 0.015 + 0.08 * G.act;
   if (mouse.fire && !flying && !G.phase && !G.ended) { if (s.rounds > 0) { fire = true; mouse.armed = !mouse.down; } } mouse.fire = false;
   G.scale += (want - G.scale) * (1 - Math.exp(-(want > G.scale ? 16 : 11) * real)); G.stop = Math.max(0, G.stop - real);
-  G.kslow = Math.max(0, G.kslow - real); const scale = G.stop > 0 ? 0.02 : G.scale * (G.kslow > 0 ? 1 - 0.6 * (G.kslow / 0.3) : 1); let dt = real * scale, fxdt = dt;
+  G.kslow = Math.max(0, G.kslow - real); const scale = G.stop > 0 ? 0.02 : G.scale * (G.kslow > 0 ? 1 - 0.6 * (G.kslow / 0.3) : 1); let dt = real * scale; if (owe > 0 && G.stop <= 0 && !G.phase && !G.ended) dt = Math.max(dt, Math.min(real, owe / CFG.TURN)); // even in slow motion the bullet keeps up with your hand: you are the aim, you never drag it behind you
+  G.owe = Math.max(0, owe - CFG.TURN * dt); let fxdt = dt;
   if (G.phase) { // the bullet is spent: hold on the impact, then fall back into the body
     G.pt += real; dt = 0; fxdt = real * 0.4; const len = G.phase === 'impact' ? 0.3 : 0.4;
     if (G.pt >= len && !G.ended) { G.pt = 0; G.phase = G.phase === 'impact' ? 'return' : null; if (!G.phase) G.scale = 0.02; }
@@ -197,7 +199,7 @@ function darkSide() { // are you looking at the black half of the mirror level? 
 function overlay() {
   body.classList.toggle('night', !!view.night);
   const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight; g2.setTransform(dpr, 0, 0, dpr, 0, 0); g2.clearRect(0, 0, W, H); if (G.state !== 'play' || G.ended) return;
-  const s = G.sim.s, b = s.b, cx = W / 2, cy = H / 2, night = view.night || darkSide(), ink = night ? '#f3f4f5' : '#0c0c0e', red = '#f41d0c', green = '#00a63e'; g2.lineCap = 'butt';
+  const s = G.sim.s, b = s.b, cx = W / 2, cy = H / 2; let ax = cx, ay = cy; const night = view.night || darkSide(), ink = night ? '#f3f4f5' : '#0c0c0e', red = '#f41d0c', green = '#00a63e'; g2.lineCap = 'butt';
   const at = (p) => { const q = view.project(p); return { x: cx + q.x * cx, y: cy - q.y * cy, back: q.back }; };
   // where everyone is: a small mark over their head, or an arrow on a circle when they are out of view
   const marks = []; for (const e of s.en) { if (e.dead) continue; const no = G.sim.immune(e); if (no === 'part') continue; if (level().fog && s.b && Math.hypot(e.p[0] - s.b.p[0], e.p[1] - s.b.p[1], e.p[2] - s.b.p[2]) > 22) continue; if (view.night && !(e.seen > 0.12)) continue; marks.push([[e.p[0], e.p[1] + (BALL[e.type] !== undefined ? 0.9 : e.type === 'shard' ? 1.25 : e.type === 'warden' ? 2.4 : 2.05), e.p[2]], red, no === 'ward']); }
@@ -209,19 +211,19 @@ function overlay() {
     else if (!G.phase) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.2; g2.globalAlpha = 0.85; g2.save(); g2.translate(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g2.rotate(a); g2.beginPath(); g2.moveTo(11, 0); g2.lineTo(-2, 6); g2.lineTo(-2, -6); g2.fill(); g2.restore(); }
   }
   g2.globalAlpha = 1; if (G.phase) return;
-  const ms = performance.now(), ring = (r, a0, a1, w, c) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); g2.arc(cx, cy, r, a0, a1); g2.stroke(); }, line = (c, w, ...p) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); p.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y))); g2.stroke(); };
+  const ms = performance.now(), ring = (r, a0, a1, w, c) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); g2.arc(ax, ay, r, a0, a1); g2.stroke(); }, line = (c, w, ...p) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); p.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y))); g2.stroke(); };
   const bump = Math.max(0, 1 - (ms - popT) / 260), bp = s.body.p, chest = [bp[0], bp[1] + 1.1, bp[2]];
-  g2.fillStyle = ink; g2.beginPath(); g2.arc(cx, cy, 2.8, 0, 7); g2.fill(); g2.strokeStyle = night ? 'rgba(12,12,14,.85)' : 'rgba(255,255,255,.85)'; g2.lineWidth = 1.2; g2.stroke();
+  // you ARE the aim: dot, circle, cross and arrow are one thing, at the place this heading leads to
+  let hit = null; if (b) { hit = G.sim.impact(b.p, b.d, 14); const l = Math.max(2, hit ? hit.t : 14), k = b.dist < 1 ? 1 : 1 - Math.exp(-12 * Math.min(0.05, (ms - (G.aimT || 0)) / 1000)); G.aimL = (G.aimL || l) + (l - (G.aimL || l)) * k; G.aimT = ms; const q = at([0, 1, 2].map((i) => b.p[i] + b.d[i] * G.aimL)); if (!q.back) { ax = q.x; ay = q.y; } }
+  g2.fillStyle = ink; g2.beginPath(); g2.arc(ax, ay, 2.8, 0, 7); g2.fill(); g2.strokeStyle = night ? 'rgba(12,12,14,.85)' : 'rgba(255,255,255,.85)'; g2.lineWidth = 1.2; g2.stroke();
   if (!b) for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4; line(ink, 2.5, [cx + Math.cos(a) * 9, cy + Math.sin(a) * 9], [cx + Math.cos(a) * 16, cy + Math.sin(a) * 16]); }
   else {
     const low = b.mom < 0.28, m = Math.max(0, b.mom), blink = low && (ms / 120) % 2 < 1, R = 28 + bump * 9; ring(R, 0, 7, 6, night ? 'rgba(255,255,255,.2)' : 'rgba(12,12,14,.13)'); ring(R, -Math.PI / 2, -Math.PI / 2 + m * Math.PI * 2, 6 + bump * 5, ms - greenT < 700 ? green : bump > 0.35 || low ? (low && !blink ? '#ff7a6d' : red) : ink);
     const ago = (ms - bite.t) / 1000; // the piece a hit just took: it stays red for a moment, then falls away
-    if (ago < 1) { const a0 = -Math.PI / 2 + m * Math.PI * 2; g2.globalAlpha = 1 - ago * ago; ring(R + ago * 10, a0, a0 + Math.min(1 - m, bite.loss) * Math.PI * 2, 10, red); g2.font = '900 20px Archivo, Arial, sans-serif'; g2.fillStyle = red; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText('−' + Math.round(bite.loss * 100) + '%', cx - R - 14, cy + 1 + ago * 12); g2.globalAlpha = 1; }
-    if (b.kills > 1) { g2.font = `900 ${20 + bump * 12}px Archivo, Arial, sans-serif`; g2.fillStyle = red; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText('×' + b.kills, cx + R + 12, cy + 1); }
+    if (ago < 1) { const a0 = -Math.PI / 2 + m * Math.PI * 2; g2.globalAlpha = 1 - ago * ago; ring(R + ago * 10, a0, a0 + Math.min(1 - m, bite.loss) * Math.PI * 2, 10, red); g2.font = '900 20px Archivo, Arial, sans-serif'; g2.fillStyle = red; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText('−' + Math.round(bite.loss * 100) + '%', ax - R - 14, ay + 1 + ago * 12); g2.globalAlpha = 1; }
+    if (b.kills > 1) { g2.font = `900 ${20 + bump * 12}px Archivo, Arial, sans-serif`; g2.fillStyle = red; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText('×' + b.kills, ax + R + 12, ay + 1); }
     // where this heading ends: a curve means you will skip off the wall, a cross means you will break on it
-    const hit = G.sim.impact(b.p, b.d, 11);
-    if (hit && hit.t > 0.5) { const q = at(hit.p); if (!q.back) { const z = Math.min(20, 9 + 34 / (hit.t + 1.5)); g2.lineCap = 'round'; for (const [c, w] of [[night ? 'rgba(12,12,14,.9)' : 'rgba(255,255,255,.9)', 8], [hit.steep ? red : ink, 4.5]]) { if (hit.steep) { line(c, w, [q.x - z, q.y - z], [q.x + z, q.y + z]); line(c, w, [q.x - z, q.y + z], [q.x + z, q.y - z]); } else line(c, w, [q.x - z, q.y - z * 0.6], [q.x, q.y + z * 0.45], [q.x + z, q.y - z * 0.6]); } g2.lineCap = 'butt'; } }
-    else { const h = at([b.p[0] + b.d[0] * 14, b.p[1] + b.d[1] * 14, b.p[2] + b.d[2] * 14]); if (!h.back && Math.hypot(h.x - cx, h.y - cy) > 16) { g2.strokeStyle = ink; g2.lineWidth = 2.5; g2.strokeRect(h.x - 5, h.y - 5, 10, 10); } }
+    if (hit && hit.t > 0.3 && hit.t < 11) { { const q = { x: ax, y: ay }, z = Math.min(18, 9 + 28 / (hit.t + 1.5)); g2.lineCap = 'round'; for (const [c, w] of [[night ? 'rgba(12,12,14,.9)' : 'rgba(255,255,255,.9)', 8], [hit.steep ? red : ink, 4.5]]) { if (hit.steep) { line(c, w, [q.x - z, q.y - z], [q.x + z, q.y + z]); line(c, w, [q.x - z, q.y + z], [q.x + z, q.y - z]); } else line(c, w, [q.x - z, q.y - z * 0.6], [q.x, q.y + z * 0.45], [q.x + z, q.y - z * 0.6]); } g2.lineCap = 'butt'; } }
   }
   // every bullet that is a threat gets a red ! at the place it is coming from
   let soon = 99, loud = false;
@@ -231,10 +233,10 @@ function overlay() {
     let q = at(e.p); const mrg = 46; if (q.back || q.x < mrg || q.x > W - mrg || q.y < mrg || q.y > H - mrg) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.34; q = { x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, a }; } else {
       let aim = q;
       if (b && e.you && l < 26) { // the sight on an incoming bullet: put your dot exactly inside. It turns green when a hit now would be perfect
-        const c = view.cam.position; aim = at([c.x - (r[0] / l) * 90, c.y - (r[1] / l) * 90, c.z - (r[2] / l) * 90]); // the camera floats above you, so this marks the direction to aim in, not the bullet itself
+        aim = at([0, 1, 2].map((i) => b.p[i] - (r[i] / l) * G.aimL)); // as far away as your own aim is drawn, so the two meet exactly when you face it
         const on = G.sim.exact(b, { p: [b.p[0] - (r[0] / l) * Math.min(l, 0.5), b.p[1] - (r[1] / l) * Math.min(l, 0.5), b.p[2] - (r[2] / l) * Math.min(l, 0.5)], d: e.d }), z = 9 + Math.min(16, l * 0.7); g2.strokeStyle = on ? green : red; g2.lineWidth = on ? 5 : 3; for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + 0.35; g2.beginPath(); g2.arc(aim.x, aim.y, on ? 13 : z, a, a + 0.87); g2.stroke(); }
       }
-      if (b && e.you && Math.hypot(aim.x - cx, aim.y - cy) < 80) continue; // you are facing it: the sight says enough, and the ! would cover it
+      if (b && e.you && Math.hypot(aim.x - ax, aim.y - ay) < 80) continue; // you are facing it: the sight says enough, and the ! would cover it
       q.y -= 30 + (e.you ? 12 : 0);
     }
     bang(q, (e.you ? 1.25 : 0.95) * (1 + 0.16 * Math.sin(ms / 55)) * (1 + Math.max(0, 0.7 - t) * 0.6));
@@ -263,7 +265,7 @@ function bang(q, z) { // the red ! itself, with an arrow when the bullet is outs
 
 // --- Tips bar: the level's hint first, then general tips while you aim; during a flight it only speaks up when something matters
 const keys = (t) => t.replaceAll('{W}', wKey);
-const GENERAL = ['Red cross on a wall: you would break there. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
+const GENERAL = ['Red cross in your circle: you would break on that wall. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
 const BOSS_TIPS = {
   giant: ['His arms swing at you when you fly close. No shoulder, no arm.', 'He stomps when you fly low, and a red ring runs over the floor. Fly above it. No knees, no stomp.', 'Once he is hurt, his eyes burn. Get behind him or behind a pillar.', 'His left hand shoots your body. His right hand shoots you.', 'After six crystals his heart opens. It moves every time you hit it: chest, back, head.'],
   snake: ['Only the glowing tail can be hurt. The next piece becomes the new tail.', 'Its armour shuts for a moment after every five pieces.', 'When only the head is left, it goes for your body.'],
@@ -341,5 +343,9 @@ function frame(t) {
 }
 for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey;
 if (/Mac/.test(navigator.platform)) $('full').firstChild.textContent = 'Ctrl + ⌘ + F'; // F11 does something else on a Mac
+{ // the full screen message: slides in once the page is looked at, stays a few seconds, then it is gone for good
+  const f = $('full'), on = () => { if (!document.hidden) f.classList.add('on'); }; on(); document.addEventListener('visibilitychange', on);
+  f.onanimationend = () => f.remove(); matchMedia('(display-mode:fullscreen)').addEventListener('change', () => f.remove());
+}
 title(); requestAnimationFrame(frame);
 window.__one = { G, overlay, title, view, start, playFrame, mouse, held, save, finish, DEMOS, LEVELS, ENDLESS, Sim, renderSong, nowPlaying }; // handle for the automated play tests

@@ -68,6 +68,7 @@ h1{display:grid;justify-items:start;width:max-content}h1 span:nth-child(1){clip-
 @media (prefers-reduced-motion:reduce){#wipe{display:none}.screen:not([hidden]) nav button,#stars i.on,#fail b,#tip.on,h1 span{animation:none!important}}
 #shards{pointer-events:none;z-index:60}
 @media (prefers-reduced-motion:reduce){button.big .cr polygon:not(.back){animation:none}}
-#full{position:absolute;top:26px;right:30px;margin:0;display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px;animation:full .5s .9s cubic-bezier(.2,.9,.3,1) backwards}@keyframes full{from{opacity:0;transform:translateY(-14px)}}
+#full{position:absolute;top:24px;right:26px;margin:0;display:flex;background:var(--ink);color:#fff;font-weight:700;font-size:22px;line-height:1;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 46%,calc(100% - 9px) 100%,7px 100%);visibility:hidden}#full.on{visibility:visible;animation:full 7s .3s both}#full b{background:var(--red);font-weight:900;font-stretch:125%;padding:20px 18px 20px 22px}#full span{padding:20px 32px 20px 18px}@keyframes full{0%{opacity:0;transform:translateX(60px);animation-timing-function:cubic-bezier(.2,.9,.3,1)}8%,93%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.6,0,.8,.3)}100%{opacity:0;transform:translateX(60px)}}
+@media (max-width:1100px){#full{font-size:17px}#full b{padding:15px 13px 15px 17px}#full span{padding:15px 26px 15px 13px}}
 @media (display-mode:fullscreen),(pointer:coarse){#full{display:none}}
-@media (prefers-reduced-motion:reduce){#full{animation:none}}
+@media (prefers-reduced-motion:reduce){#full.on{animation-name:fullfade}}@keyframes fullfade{0%,100%{opacity:0}8%,93%{opacity:1}}
