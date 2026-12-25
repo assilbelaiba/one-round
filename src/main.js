@@ -3,6 +3,7 @@ import { Sim, BALL, dirOf } from './sim.js';
 import { health, warnings, LASTGUN, lastSpeed } from './boss.js';
 import { LEVELS, ACTS, ENDLESS } from './levels.js';
 import { View } from './view.js';
+import { prepare } from './world.js';
 import { Sound, play, music, setSong, nowPlaying, renderSong } from './audio.js';
 import { crystallise, shatter } from './crystal.js';
 import { rounder } from './run.js';
@@ -16,7 +17,7 @@ const WHY = { shot: 'They shot the body you left behind.', melee: 'He reached th
 
 // --- Saved progress (falls back to memory when the browser blocks storage)
 const DEMO = !!window.ONE_ROUND_DEMO; // the demo page opens every level and keeps its own progress
-const KEY = DEMO ? 'one-round-demo' : 'one-round', save = { sens: 1, vol: 0.8, mus: 0.8, tips: true, seen: {}, gfx: 'auto', inv: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, best: {}, last: 0, name: '', player: '', endless: { score: 0, wave: 0, chain: 0 } };
+const KEY = DEMO ? 'one-round-demo' : 'one-round', save = { sens: 1, vol: 0.8, mus: 0.8, tips: true, seen: {}, gfx: 'auto', tier: null, inv: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, best: {}, last: 0, name: '', player: '', endless: { score: 0, wave: 0, chain: 0 } };
 try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); for (const k in save) if (typeof s[k] === typeof save[k] && s[k] !== null) save[k] = s[k]; } catch { /* nothing saved */ }
 // older saves numbered the levels; names survive when levels are added
 for (const [i, n] of ['Leave the barrel', 'Around', 'What you left behind', 'Office hours', 'Manners', 'Upstairs', 'Timing', 'Handle with care', 'Say it twice', 'They learn', 'Elsewhere', 'One round'].entries()) if (save.best[i + 1]) { save.best[n] ??= save.best[i + 1]; delete save.best[i + 1]; }
@@ -325,25 +326,39 @@ $('next').onclick = () => start(G.i === 0 ? 0 : G.i === LEVELS.length ? 0 : G.i 
 addEventListener('pointerdown', () => Sound.start(), true); addEventListener('keydown', () => Sound.start(), true);
 crystallise();
 document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { shatter(b, e.clientX, e.clientY); play('smash'); } }, true); document.addEventListener('pointerover', (e) => { const b = e.target.closest?.('button'); if (b && !b.contains(e.relatedTarget)) play('hover'); }); document.querySelector('form').onsubmit = (e) => e.preventDefault();
-for (const [id, k, prop] of [['s-sens', 'sens', 'value'], ['s-vol', 'vol', 'value'], ['s-mus', 'mus', 'value'], ['s-tips', 'tips', 'checked'], ['s-gfx', 'gfx', 'value'], ['s-inv', 'inv', 'checked'], ['s-calm', 'calm', 'checked']]) { const el = $(id); el[prop] = save[k]; el.oninput = () => { save[k] = el.type === 'range' ? +el.value : el[prop]; view.calm = save.calm; Sound.volume(save.vol); Sound.music(save.mus); if (k === 'gfx') gfx(true); store(); }; }
+for (const [id, k, prop] of [['s-sens', 'sens', 'value'], ['s-vol', 'vol', 'value'], ['s-mus', 'mus', 'value'], ['s-tips', 'tips', 'checked'], ['s-gfx', 'gfx', 'value'], ['s-inv', 'inv', 'checked'], ['s-calm', 'calm', 'checked']]) { const el = $(id); el[prop] = save[k]; el.oninput = () => { save[k] = el.type === 'range' ? +el.value : el[prop]; view.calm = save.calm; Sound.volume(save.vol); Sound.music(save.mus); if (k === 'gfx') { save.tier = null; gfx(true); } store(); }; }
 
-// --- Graphics quality: automatic mode steps down when the frame rate stays low
-const TIERS = [[1, false], [0.8, false], [0.66, true], [0.5, true]]; let tier = 0, slowT = 0, frames = 0;
-function gfx(reset) { if (reset) tier = save.gfx === 'low' ? 2 : 0; view.setQuality(...TIERS[tier]); slowT = frames = 0; }
-function watch(real) { if (save.gfx !== 'auto' || G.sinceLoad < 1.5 || document.hidden) return; slowT += real; frames++; if (frames >= 75) { if (slowT / frames > 1 / 44 && tier < TIERS.length - 1) { tier++; gfx(); G.sinceLoad = 0; } slowT = frames = 0; } }
+// smooth: 4 draws every edge four times, 0 blends the edges of the finished picture
+// --- Graphics quality: automatic mode looks for the best picture that still runs smoothly on this screen
+const TIERS = [[1, 4, 2048], [1, 0, 2048], [0.85, 0, 1024], [0.7, 0, 1024], [0.55, 0, 1024]].map(([scale, smooth, shadow]) => ({ scale, smooth, shadow })); let tier = 0, slowT = 0, frames = 0, warm = [], goal = 1 / 57;
+const GPU = view.gpu, WEAK = /intel|swiftshader|llvmpipe|basic render|mali|adreno|powervr/i.test(GPU) && !/\barc\b/i.test(GPU); // laptops often give the browser their small chip, even when they have a strong one
+function gfx(reset) { if (reset) tier = save.gfx === 'low' ? 3 : save.gfx !== 'auto' ? 0 : save.tier?.gpu === GPU && Date.now() - save.tier.at < 6e8 ? Math.min(TIERS.length - 1, save.tier.n) : WEAK ? 1 : 0; view.setQuality(TIERS[tier]); slowT = frames = 0; }
+function watch(real) {
+  if (save.gfx !== 'auto' || G.sinceLoad < 1 || document.hidden || G.state === 'pause') return; slowT += Math.min(real, goal * 3); frames++; if (frames < 60) return; // one hiccup is not a slow computer. A smaller picture (from step 2 on) is only for a computer that really needs it
+  if (slowT / frames > (tier ? 1 / 57 : goal) && tier < TIERS.length - 1) { tier++; gfx(); G.sinceLoad = 0; save.tier = { gpu: GPU, n: tier, at: Date.now() }; store(); } slowT = frames = 0;
+}
 
 function size() { const d = Math.min(2, devicePixelRatio || 1); over.width = innerWidth * d; over.height = innerHeight * d; view.resize(innerWidth, innerHeight); if (G.state === 'pause') view.render(); }
 addEventListener('resize', size); size(); gfx(true);
 let last = 0;
+// --- Loading: everything that could make the game stutter later is done now, behind a bar
+const rooms = [...LEVELS.keys()].map((i) => i + 1).concat(0); let loading = true, bar = 0; $('ui').inert = true;
+function load() {
+  const end = performance.now() + 24; view.warm(12); while (rooms.length && performance.now() < end) { const i = rooms.shift(); prepare(new Sim(i ? LEVELS[i - 1] : ENDLESS, { seed: 7 }).map, 'L' + i); }
+  bar = Math.max(bar, 0.6 * view.prepared + 0.4 * (1 - rooms.length / (LEVELS.length + 1))); const p = Math.round(bar * 100) + '%', el = $('load'); el.querySelector('u').style.width = p; el.querySelector('span').textContent = p; el.setAttribute('aria-valuenow', Math.round(bar * 100));
+  if (rooms.length || view.prepared < 1) return;
+  view.render(); loading = false; $('ui').inert = false; G.sinceLoad = 0; el.classList.add('done'); setTimeout(() => el.remove(), 400); $('play').focus({ preventScroll: true }); greet();
+}
 function frame(t) {
   requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; const real = Math.min(0.05, Math.max(0.001, raw)); G.sinceLoad += real;
-  if (G.manual) return; if (G.state === 'play') playFrame(real); else if (G.state !== 'pause' && G.film) G.film.frame(real);
+  if (warm) { warm.push(raw); if (warm.length < 16) return; const d = warm.slice(4).sort((a, b) => a - b)[5]; goal = d < 1 / 100 ? 1 / 85 : 1 / 57; warm = null; } // before anything is drawn: how fast is this screen?
+  if (loading) return load(); if (G.manual) return; if (G.state === 'play') playFrame(real); else if (G.state !== 'pause' && G.film) G.film.frame(real);
   if (G.state !== 'pause' || G.sinceLoad < 1) view.render(); overlay(); watch(raw);
 }
 for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey;
 if (/Mac/.test(navigator.platform)) $('full').firstChild.textContent = 'Ctrl + ⌘ + F'; // F11 does something else on a Mac
-{ // the full screen message: slides in once the page is looked at, stays a few seconds, then it is gone for good
-  const f = $('full'), on = () => { if (!document.hidden) f.classList.add('on'); }; on(); document.addEventListener('visibilitychange', on);
+let greet; { // the full screen message: slides in once the page is looked at, stays a few seconds, then it is gone for good
+  const f = $('full'), on = () => { if (!document.hidden) f.classList.add('on'); }; greet = () => { on(); document.addEventListener('visibilitychange', on); };
   f.onanimationend = () => f.remove(); matchMedia('(display-mode:fullscreen)').addEventListener('change', () => f.remove());
 }
 title(); requestAnimationFrame(frame);

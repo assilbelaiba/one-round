@@ -9,6 +9,8 @@
 <style>/*CSS*/</style>
 </head>
 <body>
+<div id="load" role="progressbar" aria-label="Loading"><b>Loading</b><i><u></u></i><span>0%</span></div>
+<script>addEventListener('error', () => { const l = document.getElementById('load'); if (l) l.className = 'bad', l.querySelector('b').textContent = 'The game could not start', l.querySelector('span').textContent = 'Reload the page, or try another browser.'; });</script>
 <canvas id="gl"></canvas>
 <canvas id="over"></canvas>
 <div id="hud" hidden>
