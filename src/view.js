@@ -60,7 +60,7 @@ export class View {
     const fx = this.fx, q = this.q; if (this.level?.dark) { const k = { fire: 0.9, kill: 1, graze: 0.7, parry: 0.6, perfect: 1, crack: 0.8, eshot: 0.22, eimpact: 0.12 }[ev.type]; if (k && ev.p) this.flare(ev.p, k); }
     switch (ev.type) {
       case 'fire': fx.wave(ev.p, 0.7, 0.12, 0x0b0b0d); fx.trail.cut(); fx.heat.cut(); this.ripple(ev.p, 0.7); q.kick = 1; q.shake += 0.25; break;
-      case 'hurt': fx.burst(fx.ink, ev.p, ev.d, 18, 5, 0.06); fx.wave(ev.p, 1.2, 0.2, 0xff2010); fx.glow(ev.p, 60); this.sting = 1; q.shake += 1.1; break;
+      case 'hurt': fx.burst(fx.ink, ev.p, ev.d, 18, 5, 0.06); fx.wave(ev.p, ev.by ? 1.2 : 1.6, 0.2, 0xff2010); fx.glow(ev.p, ev.by ? 60 : 100); this.sting = 1; q.shake += 1.1; break;
       case 'kill': {
         const f = this.figs.get(ev.id); if (f) { const at = ev.by === 'bullet' && sim.s.b ? sim.s.b.p : [ev.p[0] - ev.d[0], ev.p[1] + 0.8, ev.p[2] - ev.d[2]]; f.g.visible = true; fx.figure(f, ev.d, at, ev.by === 'blast' ? 1.5 : 1); if (f.dark.length) fx.figure(f, ev.d, at, 0.8, fx.ink, f.dark); this.scene.remove(f.g); this.figs.delete(ev.id); }
         const mid = [ev.p[0], ev.p[1] + (BALL[ev.kind] !== undefined ? 0 : ev.kind === 'shard' ? 0.5 : 1), ev.p[2]]; fx.wave(mid, 1.9 + ev.chain * 0.12, 0.24, 0xff2010); if (ev.by !== 'blast') fx.cut(mid, ev.d, 5 + Math.min(4, ev.chain * 0.5), ev.by === 'return'); fx.glow(mid, 48 + 8 * Math.min(8, ev.chain)); this.ripple(mid, 1); q.fov -= 7; q.shake += 0.42 + Math.min(0.3, ev.chain * 0.04); if (sim.level.endless ? ev.chain % 5 === 0 : !ev.left) this.inv = 1; this.killAt = mid; break;
@@ -132,15 +132,12 @@ export class View {
     this.body.g.visible = (flying || film || phase === 'return') && !this.broken; if (this.body.g.visible) { this.body.g.position.set(...s.body.p); this.body.g.rotation.y = s.body.yaw; this.body.pose({ aim: 1, v: s.body.v, phase: 0, stun: 0 }, s.t); }
     if (b) {
       const p = V(b.p); this.bullet.position.copy(p); this.bullet.rotation.set(0, 0, 0); this.bullet.lookAt(p.x - b.d[0], p.y - b.d[1], p.z - b.d[2]); this.bullet.userData.spin.rotation.y = b.dist * 2.5; this.fx.trail.push(p); this.fx.heat.push(p);
-      // the camera looks where you fly, not where you wish to fly. It is stiff while you steer and soft only when something throws you (a skip, a hit)
-      const T = b.d, l = this.lastD || T; if (Math.acos(Math.min(1, T[0] * l[0] + T[1] * l[1] + T[2] * l[2])) > 8.3 * dt + 0.06) q.soft = 1; this.lastD = T.slice(); q.soft = Math.max(0, (q.soft || 0) - real / 0.3);
-      const ty = yawOf(T), tp = Math.asin(Math.max(-1, Math.min(1, T[1]))), r = film ? 7 : 18 + 200 * (1 - q.soft), dy = wrap(ty - q.yaw), my = dy * damp(r, real);
-      q.yaw = wrap(q.yaw + my); q.pitch += (tp - q.pitch) * damp(r, real);
-      roll = THREE.MathUtils.clamp(film ? dy * 0.7 : (my / Math.max(real, 0.004)) * 0.05, film ? -0.42 : -0.2, film ? 0.42 : 0.2);
+      const T = film ? b.d : dirOf(b.yaw, b.pitch), ty = yawOf(T), tp = Math.asin(T[1]), r = film ? 7 : 20; const dy = wrap(ty - q.yaw);
+      q.yaw = wrap(q.yaw + dy * damp(r, real)); q.pitch += (tp - q.pitch) * damp(r, real);
+      const turn = wrap(yawOf(b.d) - ty); roll = THREE.MathUtils.clamp(film ? dy * 0.7 : -turn * 0.32, -0.42, 0.42);
       const d = V(dirOf(q.yaw, q.pitch)), back = (film ? 2.7 : 1.75) + fast * 0.35, up = film ? 0.55 : 0.42; want = p.clone().addScaledVector(d, -back); want.y += up;
       const o = want.clone().sub(p), len = o.length(); o.divideScalar(len); const free = sim.ray(b.p, [o.x, o.y, o.z], len + 0.2) - 0.2; if (free < len) want.copy(p).addScaledVector(o, Math.max(0.12, free)); want.y = Math.max(want.y, 0.12);
       yaw = q.yaw; pitch = q.pitch; fov = 80 + fast * 17; const flown = b.dist; if (flown < 2.2 && !film) { k = flown / 2.2; want.lerpVectors(eye, want, k * k * (3 - 2 * k)); }
-      if (!film) { const a = p.clone().addScaledVector(d, 14).sub(want).normalize(); yaw = yawOf([a.x, a.y, a.z]); pitch = Math.asin(a.y); } // it floats a little above you, so it tilts down until your path runs through the middle of the screen
       this.last = { p: want.clone(), yaw, pitch }; this.pos.copy(want); this.bullet.visible = this.pos.distanceTo(p) > 0.3;
     } else if (phase === 'impact' && this.last) { this.pos.copy(this.last.p); yaw = this.last.yaw; pitch = this.last.pitch; fov = 74; }
     else if (phase === 'return' && this.last) { const t = phaseT * phaseT * (3 - 2 * phaseT); this.pos.lerpVectors(this.last.p, eye, t); yaw = this.last.yaw + wrap(s.body.yaw - this.last.yaw) * t; pitch = this.last.pitch + (s.body.pitch - this.last.pitch) * t; fov = 78 + 34 * Math.sin(t * Math.PI); }

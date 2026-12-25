@@ -17,9 +17,14 @@ export const CFG = {
   ENEMY_R: 0.62,      // generous: near misses feel bad
   EYE: 1.58,
   BLAST: 4.4,
+  HEAD_ON: 0.77,      // how squarely you must face a hood's bullet to break it: the cosine of 40 degrees. Any wider and it hurts you
+  BURST: 1.6,         // a hood's bullet that slips past you closer than this bursts and hurts you. Break it, or stay well clear
+  BREAK: 0.1,         // momentum given back by breaking one
+  BOLT: 0.38,         // momentum a sniper's bolt costs
+  NUMB: 0.4,          // seconds after a hit in which another bullet cannot hurt you, so a burst counts once
   // THE PERFECT RETURN: meet a hood's bullet dead centre and it flies back at him, as yours.
-  EXACT_OFF: 0.015,   // how far off centre you may be, metres (breaking it allows 0.6)
-  EXACT_FACE: 0.99966, // how squarely you must face it: the cosine of 1.5 degrees. Together: aim within about 1 degree
+  EXACT_OFF: 0.12,   // how far off centre you may be, metres (breaking it allows 0.6)
+  EXACT_FACE: 0.9945, // how squarely you must face it: the cosine of 6 degrees. Rare by accident, reachable if you go for it
   BACK_SPEED: 34,     // speed of a returned bullet
   SPARK_R: 1.2,       // how close you must pass to put a spark out
   HURRY: 0.1,         // how much faster it burns after each catch
@@ -35,13 +40,13 @@ export const ramp = (t) => ({
   hunt: 10.5 + 7.5 * t,     // speed of bullets aimed at you, the bullet (you fly at 24)
   curve: 1.2 + 0.7 * t,     // how hard those bend after you, radians per game-second
   pace: 1.1 - 0.35 * t,     // multiplies aiming and reloading time
-  hurt: 0.1 + 0.08 * t,     // momentum lost when one catches you from the side
+  hurt: 0.24 + 0.15 * t,    // momentum lost when one gets you: nearly what a kill gives back
   first: 0.85 - 0.15 * t,   // multiplies the wait before the first shot at your body
   burst: t >= 1 ? 3 : t >= 0.6 ? 2 : 1, // shots in a row
   hAim: 0.42, hReload: 1.15, hFirst: 0.4, // hooded shooters: seconds to aim, to reload, and how much of their first wait counts
 });
 // Endless is hard enough through its numbers: bullets there never get faster, and only the hoods shoot at you.
-export const ENDLESS_FIRE = { body: 7.2, hunt: 13, curve: 1.5, pace: 1, hurt: 0.15, first: 1, burst: 1, hAim: 0.75, hReload: 2, hFirst: 1 };
+export const ENDLESS_FIRE = { body: 7.2, hunt: 13, curve: 1.5, pace: 1, hurt: 0.2, first: 1, burst: 1, hAim: 0.75, hReload: 2, hFirst: 1 };
 
 export const TYPES = {
   gun:    { hp: 1, reload: 2.6, aim: 1.1, speed: 0,   range: 99 },
@@ -247,7 +252,7 @@ export class Sim {
     const eye = [b.p[0], b.p[1] + CFG.EYE, b.p[2]];
     const reach = max(0, min(0.7, this.ray(eye, d, 1.2) - 0.25));
     s.rounds--; s.shots++;
-    s.b = { p: [eye[0] + d[0] * reach, eye[1] + d[1] * reach, eye[2] + d[2] * reach], d, yaw: b.yaw, pitch: b.pitch, mom: 1, dist: 0, kills: 0, skip: 0, port: 0, safe: 0.12 };
+    s.b = { p: [eye[0] + d[0] * reach, eye[1] + d[1] * reach, eye[2] + d[2] * reach], d, yaw: b.yaw, pitch: b.pitch, mom: 1, dist: 0, kills: 0, skip: 0, port: 0, safe: 0.12, numb: 0 };
     s.mode = 'fly';
     this.emit('fire', { p: s.b.p.slice(), d });
   }
@@ -260,7 +265,7 @@ export class Sim {
     if (ang > CFG.MAX_DEV) { T = this.turn(b.d, T, CFG.MAX_DEV, ang); this.aimAt(b, T); ang = CFG.MAX_DEV; }
     const a = min(ang, CFG.TURN * dt);
     if (ang > 1e-5) b.d = this.turn(b.d, T, a, ang);
-    b.skip = max(0, b.skip - dt); b.port = max(0, b.port - dt); b.safe = max(0, b.safe - dt);
+    b.skip = max(0, b.skip - dt); b.port = max(0, b.port - dt); b.safe = max(0, b.safe - dt); b.numb = max(0, b.numb - dt);
     let drain = this.level.endless ? 1 + min(0.6, s.wave * 0.03) : 1;
     for (const w of this.map.wells) { // a black sun pulls your nose towards it, and falling is free
       const r = sub(w.p, b.p), l = hypot(r[0], r[1], r[2]); if (l >= w.r) continue; drain = 0;
@@ -328,12 +333,13 @@ export class Sim {
     for (const w of m.wells) if (dist3(p, w.p) < 0.75) { this.endFlight('well'); return false; }
     for (let i = s.eb.length - 1; i >= 0; i--) {
       const e = s.eb[i]; if (e.back) continue;
-      if (hypot(p[0] - e.p[0], p[1] - e.p[1], p[2] - e.p[2]) >= 0.6) continue;
-      if (e.you && dot(b.d, e.d) > -0.3) { // caught from the side or behind: it hurts. Head-on, you win.
-        const loss = e.bolt ? 0.28 : this.diff.hurt; s.eb.splice(i, 1); b.mom -= loss; b.d = norm([b.d[0] + e.d[0] * 0.25, b.d[1], b.d[2] + e.d[2] * 0.25]); this.emit('hurt', { p: e.p.slice(), d: e.d.slice(), loss }); continue;
+      const r = sub(e.p, p), l = hypot(r[0], r[1], r[2]); if (l >= (e.you ? CFG.BURST : 0.6)) continue;
+      if (l >= 0.6 && (e.bolt || dot(r, [e.d[0] * e.sp - b.d[0] * CFG.SPEED, e.d[1] * e.sp - b.d[1] * CFG.SPEED, e.d[2] * e.sp - b.d[2] * CFG.SPEED]) <= 0 || !this.clear(p, e.p))) continue; // still coming closer, or behind a wall
+      if (e.you && (l >= 0.6 || dot(b.d, e.d) > -CFG.HEAD_ON)) { // you were not facing it: it hurts. Head-on, you win.
+        const loss = e.bolt ? CFG.BOLT : this.diff.hurt; s.eb.splice(i, 1); if (b.numb > 0) { this.emit('eimpact', { p: e.p.slice() }); continue; } b.numb = CFG.NUMB; b.mom -= loss; b.d = norm([b.d[0] + e.d[0] * 0.25, b.d[1], b.d[2] + e.d[2] * 0.25]); this.emit('hurt', { p: e.p.slice(), d: e.d.slice(), loss }); continue;
       }
       if (e.you && this.exact(b, e)) { this.sendBack(b, e); continue; }
-      { s.eb.splice(i, 1); b.mom = min(1, b.mom + (e.you ? 0.25 : 0.12)); this.points(e.you ? 100 : 50); this.emit('parry', { p: e.p.slice(), d: b.d.slice(), you: e.you }); }
+      { s.eb.splice(i, 1); b.mom = min(1, b.mom + (e.you ? CFG.BREAK : 0.12)); this.points(e.you ? 100 : 50); this.emit('parry', { p: e.p.slice(), d: b.d.slice(), you: e.you }); }
     }
     for (const e of s.en) {
       if (e.dead || e.inv > 0) continue;

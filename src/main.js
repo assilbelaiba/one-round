@@ -1,5 +1,5 @@
 // The conductor: reads the mouse, decides how fast time runs, steps the rules, then asks for picture and sound.
-import { Sim, BALL, CFG, dirOf } from './sim.js';
+import { Sim, BALL, dirOf } from './sim.js';
 import { health, warnings, LASTGUN, lastSpeed } from './boss.js';
 import { LEVELS, ACTS, ENDLESS } from './levels.js';
 import { View } from './view.js';
@@ -147,17 +147,15 @@ function playFrame(real, forced) { // forced: inputs from a test bot instead of 
   const sim = G.sim, s = sim.s, look = 0.0021 * save.sens; let dyaw = -mouse.x * look, dpitch = -mouse.y * look * (save.inv ? -1 : 1); mouse.x = mouse.y = 0;
   if (!locked && mouse.home) { const push = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.55) ** 1.4 * 7; dyaw -= push(mouse.cx) * real; dpitch -= push(mouse.cy) * real * 0.7 * (save.inv ? -1 : 1); } // no pointer lock: the screen edges keep turning (once the cursor has left the menu button and visited the middle)
   const speed = Math.hypot(dyaw, dpitch) / Math.max(real, 0.004); G.act = Math.max(G.act * Math.exp(-7 * real), Math.min(1, speed / 1.6));
-  const flying = s.mode === 'fly', wait = on('KeyW', 'ArrowUp'), hold = on('KeyW', 'ArrowUp') || (mouse.down && mouse.armed); let want, fire = false, owe = 0;
+  const flying = s.mode === 'fly', wait = on('KeyW', 'ArrowUp'), hold = on('KeyW', 'ArrowUp') || (mouse.down && mouse.armed); let want, fire = false;
   if (G.ended) want = G.ended === 'won' ? (G.endT < 0.9 ? 0.06 : 0.3) : 0.12;
   else if (flying) { // TIME: crawls while you hold still, runs while you steer or while the bullet is still turning to where you look
     const T = dirOf(s.b.yaw, s.b.pitch), off = Math.acos(Math.min(1, T[0] * s.b.d[0] + T[1] * s.b.d[1] + T[2] * s.b.d[2]));
-    owe = Math.min(off + Math.hypot(dyaw * Math.cos(s.b.pitch), dpitch), (G.owe || 0) + Math.hypot(dyaw * Math.cos(s.b.pitch), dpitch)); // how far you steered that the bullet has not turned yet
     want = hold ? 1 : 0.085 + 0.5 * Math.max(G.act, Math.min(1, off / 0.35)); if (s.b.dist < 3) want = Math.max(want, 0.45);
   } else want = wait || s.rounds <= 0 ? 1 : 0.015 + 0.08 * G.act;
   if (mouse.fire && !flying && !G.phase && !G.ended) { if (s.rounds > 0) { fire = true; mouse.armed = !mouse.down; } } mouse.fire = false;
   G.scale += (want - G.scale) * (1 - Math.exp(-(want > G.scale ? 16 : 11) * real)); G.stop = Math.max(0, G.stop - real);
-  G.kslow = Math.max(0, G.kslow - real); const scale = G.stop > 0 ? 0.02 : G.scale * (G.kslow > 0 ? 1 - 0.6 * (G.kslow / 0.3) : 1); let dt = real * scale; if (owe > 0 && G.stop <= 0 && !G.phase && !G.ended) dt = Math.max(dt, Math.min(real, owe / CFG.TURN)); // even in slow motion the bullet keeps up with your hand: you are the aim, you never drag it behind you
-  G.owe = Math.max(0, owe - CFG.TURN * dt); let fxdt = dt;
+  G.kslow = Math.max(0, G.kslow - real); const scale = G.stop > 0 ? 0.02 : G.scale * (G.kslow > 0 ? 1 - 0.6 * (G.kslow / 0.3) : 1); let dt = real * scale, fxdt = dt;
   if (G.phase) { // the bullet is spent: hold on the impact, then fall back into the body
     G.pt += real; dt = 0; fxdt = real * 0.4; const len = G.phase === 'impact' ? 0.3 : 0.4;
     if (G.pt >= len && !G.ended) { G.pt = 0; G.phase = G.phase === 'impact' ? 'return' : null; if (!G.phase) G.scale = 0.02; }
@@ -199,7 +197,7 @@ function darkSide() { // are you looking at the black half of the mirror level? 
 function overlay() {
   body.classList.toggle('night', !!view.night);
   const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight; g2.setTransform(dpr, 0, 0, dpr, 0, 0); g2.clearRect(0, 0, W, H); if (G.state !== 'play' || G.ended) return;
-  const s = G.sim.s, b = s.b, cx = W / 2, cy = H / 2; let ax = cx, ay = cy; const night = view.night || darkSide(), ink = night ? '#f3f4f5' : '#0c0c0e', red = '#f41d0c', green = '#00a63e'; g2.lineCap = 'butt';
+  const s = G.sim.s, b = s.b, cx = W / 2, cy = H / 2, night = view.night || darkSide(), ink = night ? '#f3f4f5' : '#0c0c0e', red = '#f41d0c', green = '#00a63e'; g2.lineCap = 'butt';
   const at = (p) => { const q = view.project(p); return { x: cx + q.x * cx, y: cy - q.y * cy, back: q.back }; };
   // where everyone is: a small mark over their head, or an arrow on a circle when they are out of view
   const marks = []; for (const e of s.en) { if (e.dead) continue; const no = G.sim.immune(e); if (no === 'part') continue; if (level().fog && s.b && Math.hypot(e.p[0] - s.b.p[0], e.p[1] - s.b.p[1], e.p[2] - s.b.p[2]) > 22) continue; if (view.night && !(e.seen > 0.12)) continue; marks.push([[e.p[0], e.p[1] + (BALL[e.type] !== undefined ? 0.9 : e.type === 'shard' ? 1.25 : e.type === 'warden' ? 2.4 : 2.05), e.p[2]], red, no === 'ward']); }
@@ -211,19 +209,18 @@ function overlay() {
     else if (!G.phase) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.2; g2.globalAlpha = 0.85; g2.save(); g2.translate(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g2.rotate(a); g2.beginPath(); g2.moveTo(11, 0); g2.lineTo(-2, 6); g2.lineTo(-2, -6); g2.fill(); g2.restore(); }
   }
   g2.globalAlpha = 1; if (G.phase) return;
-  const ms = performance.now(), ring = (r, a0, a1, w, c) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); g2.arc(ax, ay, r, a0, a1); g2.stroke(); }, line = (c, w, ...p) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); p.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y))); g2.stroke(); };
+  const ms = performance.now(), ring = (r, a0, a1, w, c) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); g2.arc(cx, cy, r, a0, a1); g2.stroke(); }, line = (c, w, ...p) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); p.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y))); g2.stroke(); };
   const bump = Math.max(0, 1 - (ms - popT) / 260), bp = s.body.p, chest = [bp[0], bp[1] + 1.1, bp[2]];
-  // you ARE the aim: dot, circle, cross and arrow are one thing, at the place this heading leads to
-  let hit = null; if (b) { hit = G.sim.impact(b.p, b.d, 14); const l = Math.max(2, hit ? hit.t : 14), k = b.dist < 1 ? 1 : 1 - Math.exp(-12 * Math.min(0.05, (ms - (G.aimT || 0)) / 1000)); G.aimL = (G.aimL || l) + (l - (G.aimL || l)) * k; G.aimT = ms; const q = at([0, 1, 2].map((i) => b.p[i] + b.d[i] * G.aimL)); if (!q.back) { ax = q.x; ay = q.y; } }
-  g2.fillStyle = ink; g2.beginPath(); g2.arc(ax, ay, 2.8, 0, 7); g2.fill(); g2.strokeStyle = night ? 'rgba(12,12,14,.85)' : 'rgba(255,255,255,.85)'; g2.lineWidth = 1.2; g2.stroke();
+  const hit = b && G.sim.impact(b.p, b.d, 11); // what this heading runs into
+  g2.fillStyle = ink; g2.beginPath(); g2.arc(cx, cy, 2.8, 0, 7); g2.fill(); g2.strokeStyle = night ? 'rgba(12,12,14,.85)' : 'rgba(255,255,255,.85)'; g2.lineWidth = 1.2; g2.stroke();
   if (!b) for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4; line(ink, 2.5, [cx + Math.cos(a) * 9, cy + Math.sin(a) * 9], [cx + Math.cos(a) * 16, cy + Math.sin(a) * 16]); }
   else {
     const low = b.mom < 0.28, m = Math.max(0, b.mom), blink = low && (ms / 120) % 2 < 1, R = 28 + bump * 9; ring(R, 0, 7, 6, night ? 'rgba(255,255,255,.2)' : 'rgba(12,12,14,.13)'); ring(R, -Math.PI / 2, -Math.PI / 2 + m * Math.PI * 2, 6 + bump * 5, ms - greenT < 700 ? green : bump > 0.35 || low ? (low && !blink ? '#ff7a6d' : red) : ink);
     const ago = (ms - bite.t) / 1000; // the piece a hit just took: it stays red for a moment, then falls away
-    if (ago < 1) { const a0 = -Math.PI / 2 + m * Math.PI * 2; g2.globalAlpha = 1 - ago * ago; ring(R + ago * 10, a0, a0 + Math.min(1 - m, bite.loss) * Math.PI * 2, 10, red); g2.font = '900 20px Archivo, Arial, sans-serif'; g2.fillStyle = red; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText('−' + Math.round(bite.loss * 100) + '%', ax - R - 14, ay + 1 + ago * 12); g2.globalAlpha = 1; }
-    if (b.kills > 1) { g2.font = `900 ${20 + bump * 12}px Archivo, Arial, sans-serif`; g2.fillStyle = red; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText('×' + b.kills, ax + R + 12, ay + 1); }
-    // where this heading ends: a curve means you will skip off the wall, a cross means you will break on it
-    if (hit && hit.t > 0.3 && hit.t < 11) { { const q = { x: ax, y: ay }, z = Math.min(18, 9 + 28 / (hit.t + 1.5)); g2.lineCap = 'round'; for (const [c, w] of [[night ? 'rgba(12,12,14,.9)' : 'rgba(255,255,255,.9)', 8], [hit.steep ? red : ink, 4.5]]) { if (hit.steep) { line(c, w, [q.x - z, q.y - z], [q.x + z, q.y + z]); line(c, w, [q.x - z, q.y + z], [q.x + z, q.y - z]); } else line(c, w, [q.x - z, q.y - z * 0.6], [q.x, q.y + z * 0.45], [q.x + z, q.y - z * 0.6]); } g2.lineCap = 'butt'; } }
+    if (ago < 1) { const a0 = -Math.PI / 2 + m * Math.PI * 2; g2.globalAlpha = 1 - ago * ago; ring(R + ago * 10, a0, a0 + Math.min(1 - m, bite.loss) * Math.PI * 2, 10, red); g2.font = '900 20px Archivo, Arial, sans-serif'; g2.fillStyle = red; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText('−' + Math.round(bite.loss * 100) + '%', cx - R - 14, cy + 1 + ago * 12); g2.globalAlpha = 1; }
+    if (b.kills > 1) { g2.font = `900 ${20 + bump * 12}px Archivo, Arial, sans-serif`; g2.fillStyle = red; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText('×' + b.kills, cx + R + 12, cy + 1); }
+    // where this heading ends: an arrow means you will skip off the wall, a cross means you will break on it. Always inside the circle, and the circle never moves: there is one aim, and it is you
+    if (hit && hit.t > 0.3) { { const q = { x: cx, y: cy }, z = Math.min(18, 9 + 28 / (hit.t + 1.5)); g2.lineCap = 'round'; for (const [c, w] of [[night ? 'rgba(12,12,14,.9)' : 'rgba(255,255,255,.9)', 8], [hit.steep ? red : ink, 4.5]]) { if (hit.steep) { line(c, w, [q.x - z, q.y - z], [q.x + z, q.y + z]); line(c, w, [q.x - z, q.y + z], [q.x + z, q.y - z]); } else line(c, w, [q.x - z, q.y - z * 0.6], [q.x, q.y + z * 0.45], [q.x + z, q.y - z * 0.6]); } g2.lineCap = 'butt'; } }
   }
   // every bullet that is a threat gets a red ! at the place it is coming from
   let soon = 99, loud = false;
@@ -233,10 +230,10 @@ function overlay() {
     let q = at(e.p); const mrg = 46; if (q.back || q.x < mrg || q.x > W - mrg || q.y < mrg || q.y > H - mrg) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.34; q = { x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, a }; } else {
       let aim = q;
       if (b && e.you && l < 26) { // the sight on an incoming bullet: put your dot exactly inside. It turns green when a hit now would be perfect
-        aim = at([0, 1, 2].map((i) => b.p[i] - (r[i] / l) * G.aimL)); // as far away as your own aim is drawn, so the two meet exactly when you face it
+        const c = view.cam.position; aim = at([c.x - (r[0] / l) * 90, c.y - (r[1] / l) * 90, c.z - (r[2] / l) * 90]); // the camera floats above you, so this marks the direction to aim in, not the bullet itself
         const on = G.sim.exact(b, { p: [b.p[0] - (r[0] / l) * Math.min(l, 0.5), b.p[1] - (r[1] / l) * Math.min(l, 0.5), b.p[2] - (r[2] / l) * Math.min(l, 0.5)], d: e.d }), z = 9 + Math.min(16, l * 0.7); g2.strokeStyle = on ? green : red; g2.lineWidth = on ? 5 : 3; for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + 0.35; g2.beginPath(); g2.arc(aim.x, aim.y, on ? 13 : z, a, a + 0.87); g2.stroke(); }
       }
-      if (b && e.you && Math.hypot(aim.x - ax, aim.y - ay) < 80) continue; // you are facing it: the sight says enough, and the ! would cover it
+      if (b && e.you && Math.hypot(aim.x - cx, aim.y - cy) < 80) continue; // you are facing it: the sight says enough, and the ! would cover it
       q.y -= 30 + (e.you ? 12 : 0);
     }
     bang(q, (e.you ? 1.25 : 0.95) * (1 + 0.16 * Math.sin(ms / 55)) * (1 + Math.max(0, 0.7 - t) * 0.6));
@@ -265,7 +262,7 @@ function bang(q, z) { // the red ! itself, with an arrow when the bullet is outs
 
 // --- Tips bar: the level's hint first, then general tips while you aim; during a flight it only speaks up when something matters
 const keys = (t) => t.replaceAll('{W}', wKey);
-const GENERAL = ['Red cross in your circle: you would break on that wall. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
+const GENERAL = ['Red cross in your circle: you would break on that wall. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A hood’s bullet bursts when it passes close to you, and costs almost as much as a kill gives back. Face it and break it, or stay well clear.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
 const BOSS_TIPS = {
   giant: ['His arms swing at you when you fly close. No shoulder, no arm.', 'He stomps when you fly low, and a red ring runs over the floor. Fly above it. No knees, no stomp.', 'Once he is hurt, his eyes burn. Get behind him or behind a pillar.', 'His left hand shoots your body. His right hand shoots you.', 'After six crystals his heart opens. It moves every time you hit it: chest, back, head.'],
   snake: ['Only the glowing tail can be hurt. The next piece becomes the new tail.', 'Its armour shuts for a moment after every five pieces.', 'When only the head is left, it goes for your body.'],
@@ -293,7 +290,7 @@ const Tips = {
     if (ev.type === 'blocked') this.say('blocked', 'The shield covers his front. Loop round and come from behind.');
     if (ev.type === 'crack') this.say('crack', 'Armour gone. Turn round and hit him again.');
     if (ev.type === 'dodge') this.say('dodge', 'He jumps when you fly straight at him. Curve in at the last moment.');
-    if (ev.type === 'hurt') this.lock = 0; if (ev.type === 'hurt' && ev.by) this.say(ev.by, { swat: 'His arm caught you. When it turns red, change direction or height.', stomp: 'That was his stomp. Fly above the red ring.', beam: G.sim.level.boss === 'gun' ? 'The red sight burns your momentum. Hide below the gun.' : 'His eyes burn your momentum. Get behind him or behind a pillar.', kick: 'The kick threw you off. Leave the drum when it gets a !.', blast: 'It fired with you inside. When the barrel glows, get out.' }[ev.by], { times: 5 }); else if (ev.type === 'hurt') this.say('hurt', 'That hit cost you momentum: watch the circle. Face the red ! to break the bullet instead.', { times: 4 });
+    if (ev.type === 'hurt') this.lock = 0; if (ev.type === 'hurt' && ev.by) this.say(ev.by, { swat: 'His arm caught you. When it turns red, change direction or height.', stomp: 'That was his stomp. Fly above the red ring.', beam: G.sim.level.boss === 'gun' ? 'The red sight burns your momentum. Hide below the gun.' : 'His eyes burn your momentum. Get behind him or behind a pillar.', kick: 'The kick threw you off. Leave the drum when it gets a !.', blast: 'It fired with you inside. When the barrel glows, get out.' }[ev.by], { times: 5 }); else if (ev.type === 'hurt') this.say('hurt', 'Their bullets burst when they pass close to you. Face the red ! to break one, or stay well clear.', { times: 4 });
     if (ev.type === 'warded' && ev.ward) this.say('warded', G.sim.level.boss ? 'Nothing can touch that body while his bullet is flying.' : 'He is on a leash, so he cannot die. Kill the one with the halo first.', { times: 5 });
     if (ev.type === 'warded' && !ev.ward) this.say('armoured', G.sim.level.boss === 'gun' ? 'That chamber is shut. Hit the ones that glow.' : 'That part is armoured. Only the glowing tail is soft.', { times: 4 });
     if (ev.type === 'switch') this.say('switch', 'A door just opened.', { warn: false, times: 3 });
@@ -306,7 +303,7 @@ const Tips = {
     if (ev.type === 'open') this.say('open', 'His heart is open. Three hits.', { times: 5, secs: 4 });
     if (ev.type === 'reload') this.say('reload', 'It reloaded. Six more, turning the other way.', { times: 5, secs: 4 });
     if (ev.type === 'perfect') { this.lock = 0; this.say('perfect', 'Perfect! Dead centre sends the bullet back at him.', { warn: false, times: 3 }); }
-    if (ev.type === 'parry' && ev.you) this.say('parry', 'Bullet broken. Hit one dead centre and it flies back at him.', { warn: false, times: 1 });
+    if (ev.type === 'parry' && ev.you) this.say('parry', 'Bullet broken. Line up until its sight turns green and it flies back at him.', { warn: false, times: 3 });
   },
 };
 

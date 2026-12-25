@@ -72,7 +72,7 @@ export const LEVELS = [
     ],
   },
   {
-    name: 'Incoming', hint: 'The hoods now fire twice in a row. Turn towards the red ! and break both bullets head-on.', line: 'Now they are aiming at the right one.',
+    name: 'Incoming', hint: 'The hoods now fire twice in a row, and their bullets burst when they pass close to you. Face the red ! and break them.', line: 'Now they are aiming at the right one.',
     size: [28, 9, 42], spawn: [0, 0, 18], rounds: 4,
     boxes: [[-5, 0, 12, 4, 1.4, 1], [5, 0, 12, 4, 1.4, 1], [-7, 0, 3, 2, 9, 2], [7, 0, 0, 2, 9, 2], [-2, 0, -8, 2, 9, 2], [9, 0, -14, 4, 1.2, 1.2], [-10, 0, -14, 4, 1.2, 1.2]],
     enemies: [{ type: 'gun', p: [2, 0, 4], delay: 2.4 }, { type: 'hunter', p: [-5, 0, -5], delay: 0.5 }, { type: 'gun', p: [10, 0, -5], delay: 3.4 }, { type: 'hunter', p: [5, 0, -12], delay: 0.9 }, { type: 'gun', p: [-9, 0, -16], delay: 4 }, { type: 'hunter', p: [0, 0, -18], delay: 1.3 }],

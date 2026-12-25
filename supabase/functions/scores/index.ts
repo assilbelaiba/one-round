@@ -749,11 +749,21 @@ var CFG = {
   // generous: near misses feel bad
   EYE: 1.58,
   BLAST: 4.4,
+  HEAD_ON: 0.77,
+  // how squarely you must face a hood's bullet to break it: the cosine of 40 degrees. Any wider and it hurts you
+  BURST: 1.6,
+  // a hood's bullet that slips past you closer than this bursts and hurts you. Break it, or stay well clear
+  BREAK: 0.1,
+  // momentum given back by breaking one
+  BOLT: 0.38,
+  // momentum a sniper's bolt costs
+  NUMB: 0.4,
+  // seconds after a hit in which another bullet cannot hurt you, so a burst counts once
   // THE PERFECT RETURN: meet a hood's bullet dead centre and it flies back at him, as yours.
-  EXACT_OFF: 0.015,
+  EXACT_OFF: 0.12,
   // how far off centre you may be, metres (breaking it allows 0.6)
-  EXACT_FACE: 0.99966,
-  // how squarely you must face it: the cosine of 1.5 degrees. Together: aim within about 1 degree
+  EXACT_FACE: 0.9945,
+  // how squarely you must face it: the cosine of 6 degrees. Rare by accident, reachable if you go for it
   BACK_SPEED: 34,
   // speed of a returned bullet
   SPARK_R: 1.2,
@@ -774,8 +784,8 @@ var ramp = (t) => ({
   // how hard those bend after you, radians per game-second
   pace: 1.1 - 0.35 * t,
   // multiplies aiming and reloading time
-  hurt: 0.1 + 0.08 * t,
-  // momentum lost when one catches you from the side
+  hurt: 0.24 + 0.15 * t,
+  // momentum lost when one gets you: nearly what a kill gives back
   first: 0.85 - 0.15 * t,
   // multiplies the wait before the first shot at your body
   burst: t >= 1 ? 3 : t >= 0.6 ? 2 : 1,
@@ -785,7 +795,7 @@ var ramp = (t) => ({
   hFirst: 0.4
   // hooded shooters: seconds to aim, to reload, and how much of their first wait counts
 });
-var ENDLESS_FIRE = { body: 7.2, hunt: 13, curve: 1.5, pace: 1, hurt: 0.15, first: 1, burst: 1, hAim: 0.75, hReload: 2, hFirst: 1 };
+var ENDLESS_FIRE = { body: 7.2, hunt: 13, curve: 1.5, pace: 1, hurt: 0.2, first: 1, burst: 1, hAim: 0.75, hReload: 2, hFirst: 1 };
 var TYPES = {
   gun: { hp: 1, reload: 2.6, aim: 1.1, speed: 0, range: 99 },
   shield: { hp: 1, reload: 3.6, aim: 1.3, speed: 0.9, range: 7 },
@@ -1123,7 +1133,7 @@ var Sim = class {
     const reach = max2(0, min2(0.7, this.ray(eye, d, 1.2) - 0.25));
     s.rounds--;
     s.shots++;
-    s.b = { p: [eye[0] + d[0] * reach, eye[1] + d[1] * reach, eye[2] + d[2] * reach], d, yaw: b.yaw, pitch: b.pitch, mom: 1, dist: 0, kills: 0, skip: 0, port: 0, safe: 0.12 };
+    s.b = { p: [eye[0] + d[0] * reach, eye[1] + d[1] * reach, eye[2] + d[2] * reach], d, yaw: b.yaw, pitch: b.pitch, mom: 1, dist: 0, kills: 0, skip: 0, port: 0, safe: 0.12, numb: 0 };
     s.mode = "fly";
     this.emit("fire", { p: s.b.p.slice(), d });
   }
@@ -1143,6 +1153,7 @@ var Sim = class {
     b.skip = max2(0, b.skip - dt);
     b.port = max2(0, b.port - dt);
     b.safe = max2(0, b.safe - dt);
+    b.numb = max2(0, b.numb - dt);
     let drain = this.level.endless ? 1 + min2(0.6, s.wave * 0.03) : 1;
     for (const w of this.map.wells) {
       const r = sub(w.p, b.p), l = hypot(r[0], r[1], r[2]);
@@ -1258,10 +1269,17 @@ var Sim = class {
     for (let i = s.eb.length - 1; i >= 0; i--) {
       const e = s.eb[i];
       if (e.back) continue;
-      if (hypot(p[0] - e.p[0], p[1] - e.p[1], p[2] - e.p[2]) >= 0.6) continue;
-      if (e.you && dot(b.d, e.d) > -0.3) {
-        const loss = e.bolt ? 0.28 : this.diff.hurt;
+      const r = sub(e.p, p), l = hypot(r[0], r[1], r[2]);
+      if (l >= (e.you ? CFG.BURST : 0.6)) continue;
+      if (l >= 0.6 && (e.bolt || dot(r, [e.d[0] * e.sp - b.d[0] * CFG.SPEED, e.d[1] * e.sp - b.d[1] * CFG.SPEED, e.d[2] * e.sp - b.d[2] * CFG.SPEED]) <= 0 || !this.clear(p, e.p))) continue;
+      if (e.you && (l >= 0.6 || dot(b.d, e.d) > -CFG.HEAD_ON)) {
+        const loss = e.bolt ? CFG.BOLT : this.diff.hurt;
         s.eb.splice(i, 1);
+        if (b.numb > 0) {
+          this.emit("eimpact", { p: e.p.slice() });
+          continue;
+        }
+        b.numb = CFG.NUMB;
         b.mom -= loss;
         b.d = norm([b.d[0] + e.d[0] * 0.25, b.d[1], b.d[2] + e.d[2] * 0.25]);
         this.emit("hurt", { p: e.p.slice(), d: e.d.slice(), loss });
@@ -1273,7 +1291,7 @@ var Sim = class {
       }
       {
         s.eb.splice(i, 1);
-        b.mom = min2(1, b.mom + (e.you ? 0.25 : 0.12));
+        b.mom = min2(1, b.mom + (e.you ? CFG.BREAK : 0.12));
         this.points(e.you ? 100 : 50);
         this.emit("parry", { p: e.p.slice(), d: b.d.slice(), you: e.you });
       }
@@ -2004,7 +2022,7 @@ var LEVELS = [
   },
   {
     name: "Incoming",
-    hint: "The hoods now fire twice in a row. Turn towards the red ! and break both bullets head-on.",
+    hint: "The hoods now fire twice in a row, and their bullets burst when they pass close to you. Face the red ! and break them.",
     line: "Now they are aiming at the right one.",
     size: [28, 9, 42],
     spawn: [0, 0, 18],
@@ -2459,4 +2477,4 @@ var db = {
     return r[0];
   }
 };
-Deno.serve((req) => handle(req, db, "cfc15bd4c4"));
+Deno.serve((req) => handle(req, db, "09ea23f707"));
