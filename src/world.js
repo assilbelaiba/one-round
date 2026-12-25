@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { FIGHT, warnings } from './boss.js';
 
-const PAPER = 0xf2f3f5;
+const PAPER = 0xf0f1f3;
 // A tiny studio (white walls, two bright strips) that black and red surfaces reflect, so their facets catch the light.
 export const env = { value: null };
 export function makeEnv(renderer) {
@@ -77,7 +77,7 @@ function bake(map, kinds) { // one mesh for all static boxes, with the enclosure
 
 // waves: up to four rings of light running through a dark room, as [x, y, z, radius] plus how strong each still is. half: the left side of the room is black
 export const mood = { waves: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, -1)) }, power: { value: [0, 0, 0, 0] }, half: { value: 0 } };
-const paper = new THREE.MeshStandardMaterial({ color: PAPER, vertexColors: true, roughness: 0.92, metalness: 0 });
+const paper = new THREE.MeshLambertMaterial({ color: PAPER, vertexColors: true });
 paper.onBeforeCompile = (s) => { // thin panel lines every 2 m: without them you cannot feel your speed in a white room
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;varying vec3 vN2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;vN2=normal;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -87,7 +87,7 @@ float hs(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}`).replace
 vec3 q=abs(vN2);vec2 uv=q.y>.5?vW.xz:(q.x>.5?vW.zy:vW.xy);
 float l=max(ln(uv.x,2.,.012),ln(uv.y,2.,.012));
 vec2 cell=floor(uv/2.);float tone=(hs(cell)-.5)*.022;
-diffuseColor.rgb*=1.-.2*l+tone+(hs(floor(uv*90.))-.5)*.014;`).replace('#include <opaque_fragment>', `float lit=0.;for(int i=0;i<4;i++){float d=distance(vW,waves[i].xyz),r=waves[i].w,k=power[i];if(k>0.&&d<r)lit+=k*(exp(-(r-d)*2.2)*.9+exp(-(r-d)*.16)*.3);}
+diffuseColor.rgb*=1.-.2*l+tone+(hs(floor(uv*90.))-.5)*.014;`).replace('#include <opaque_fragment>', `float lit=0.;for(int i=0;i<4;i++){float k=power[i];if(k<=0.)continue;float d=distance(vW,waves[i].xyz),r=waves[i].w;if(d<r)lit+=k*(exp(-(r-d)*2.2)*.9+exp(-(r-d)*.16)*.3);}
 outgoingLight+=vColor.rgb*vec3(.93,.95,1.)*lit*(1.-.35*l);bool dk=half1>.5&&vW.x<0.;if(dk)outgoingLight=outgoingLight*.035+vec3(.5)*l*vColor.rgb;
 #include <opaque_fragment>`).replace('#include <fog_fragment>', 'if(!dk){\n#include <fog_fragment>\n}'); Object.assign(s.uniforms, { waves: mood.waves, power: mood.power, half1: mood.half });
 };
@@ -113,13 +113,17 @@ function chamfer(w, h, d, c = 0.12) { // a black slab with cut edges, so the bos
   const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * c, bevelEnabled: true, bevelSize: 0, bevelThickness: c, bevelOffset: 0, bevelSegments: 1 }); g.translate(0, 0, -d / 2 + c); return g;
 }
 const rod = (m, a, b) => { const d = new THREE.Vector3(...b).sub(m.position.set(...a)), l = d.length(); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(l || 1)); m.scale.set(1, l, 1); };
+export function samples() { // one tiny thing of every material a room can hold, for View.warm
+  const g = new THREE.BoxGeometry(1, 1, 1), basic = (transparent, side, fog = true) => new THREE.MeshBasicMaterial({ transparent, side, fog, opacity: transparent ? 0.5 : 1, depthWrite: !transparent });
+  return [...[ink, inkFlat, white, pane, chrome, inside2, gate(0), basic(false, THREE.FrontSide), basic(true, THREE.FrontSide), basic(true, THREE.DoubleSide), basic(false, THREE.DoubleSide), basic(false, THREE.FrontSide, false)].map((m) => new THREE.Mesh(g, m)), new THREE.LineSegments(g, frame)];
+}
 const cache = new Map();
 export function buildWorld(map, key) {
   const g = new THREE.Group();
   if (!cache.has(key)) cache.set(key, [bake(map, ['floor', 'room']), bake(map, ['box'])]);
   const [room, boxes] = cache.get(key);
   const a = new THREE.Mesh(room, paper), b = new THREE.Mesh(boxes, paper);
-  a.receiveShadow = b.receiveShadow = b.castShadow = true; g.add(a, b);
+  a.receiveShadow = b.receiveShadow = b.castShadow = true; b.renderOrder = 1; a.renderOrder = 2; g.add(a, b);
   const own = []; // geometry made for this instance, thrown away with it
   const make = (geo, mat, shadow = true) => { own.push(geo); const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = shadow; return m; };
   const movers = map.moving.map((s) => {

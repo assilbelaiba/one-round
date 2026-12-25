@@ -11,6 +11,7 @@ function crystal(rt, rb, h, seg, jit, sx = 1, sz = 1, seed = 1) { // a faceted, 
   }
   g = g.toNonIndexed(); g.computeVertexNormals(); return g;
 }
+const slabs = new Map(), slab = (w, h, d) => { const k = w + ',' + h + ',' + d; if (!slabs.has(k)) slabs.set(k, new THREE.BoxGeometry(w, h, d)); return slabs.get(k); }; // the same box is only ever built once
 const G = {
   head: crystal(0.075, 0.1, 0.27, 6, 0.035, 1, 1.15, 1), neck: crystal(0.05, 0.06, 0.1, 5, 0.01, 1, 1, 2),
   chest: crystal(0.235, 0.15, 0.4, 6, 0.045, 1.05, 0.68, 3), waist: crystal(0.14, 0.155, 0.2, 6, 0.025, 1.05, 0.75, 4),
@@ -24,7 +25,7 @@ const G = {
   G.shield = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }).toNonIndexed(); G.shield.computeVertexNormals();
 }
 export function pistol(mat = inkFlat) {
-  const g = new THREE.Group(), box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; g.add(m); return m; };
+  const g = new THREE.Group(), box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(slab(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; g.add(m); return m; };
   g.userData.slide = box(0.036, 0.042, 0.23, 0, 0.034, -0.07); box(0.03, 0.03, 0.2, 0, 0.004, -0.06); box(0.032, 0.125, 0.052, 0, -0.06, 0.022, 0.24);
   box(0.008, 0.012, 0.012, 0, 0.06, -0.175); box(0.02, 0.012, 0.012, 0, 0.06, 0.035); box(0.01, 0.036, 0.008, 0, -0.022, -0.05, 0.3);
   return g;
@@ -37,7 +38,7 @@ export const redMat = () => {
 };
 
 const torus = (r, w, seg = 18) => { const g = new THREE.TorusGeometry(r, w, 4, seg).toNonIndexed(); g.computeVertexNormals(); return g; };
-Object.assign(G, { halo: torus(0.34, 0.035), keg: new THREE.CylinderGeometry(0.21, 0.21, 0.56, 8), claw: crystal(0.02, 0.09, 0.55, 4, 0.02, 1, 0.5, 21), gem: new THREE.OctahedronGeometry(0.46, 0), rib: torus(0.55, 0.07, 7), skull: crystal(0.3, 0.62, 1.5, 6, 0.09, 1, 0.8, 23), jaw: crystal(0.1, 0.4, 1.1, 5, 0.06, 1, 0.5, 24), crack: new THREE.BoxGeometry(0.05, 0.72, 0.3), lens: new THREE.OctahedronGeometry(0.055, 0) });
+Object.assign(G, { halo: torus(0.34, 0.035), band: new THREE.CylinderGeometry(0.218, 0.218, 0.09, 8), keg: new THREE.CylinderGeometry(0.21, 0.21, 0.56, 8), claw: crystal(0.02, 0.09, 0.55, 4, 0.02, 1, 0.5, 21), gem: new THREE.OctahedronGeometry(0.46, 0), rib: torus(0.55, 0.07, 7), skull: crystal(0.3, 0.62, 1.5, 6, 0.09, 1, 0.8, 23), jaw: crystal(0.1, 0.4, 1.1, 5, 0.06, 1, 0.5, 24), crack: slab(0.05, 0.72, 0.3), lens: new THREE.OctahedronGeometry(0.055, 0) });
 const glowRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 0.09, 0.04) });
 
 export class Figure {
@@ -69,24 +70,24 @@ export class Figure {
     else if (type === 'bomber' || type === 'warden') { /* empty hands */ }
     else { this.gun = pistol(); this.gun.rotation.x = -Math.PI / 2; this.gun.position.set(0, -0.05, -0.02); hand.add(this.gun); }
     if (type === 'shard') this.g.scale.setScalar(0.55);
-    if (type === 'bomber') { const k = put(G.keg, this.spine, 0, 0.28, 0.3, inkFlat, this.dark); k.rotation.z = Math.PI / 2; this.lamp = put(new THREE.CylinderGeometry(0.218, 0.218, 0.09, 8), this.spine, 0, 0.28, 0.3, glowRed.clone(), this.dark); this.lamp.rotation.z = Math.PI / 2; }
+    if (type === 'bomber') { const k = put(G.keg, this.spine, 0, 0.28, 0.3, inkFlat, this.dark); k.rotation.z = Math.PI / 2; this.lamp = put(G.band, this.spine, 0, 0.28, 0.3, glowRed.clone(), this.dark); this.lamp.rotation.z = Math.PI / 2; }
     if (type === 'warden') { this.halo = put(G.halo, this.g, 0, 2.12, 0, inkFlat, this.dark); this.halo.rotation.x = Math.PI / 2; put(G.pad, this.spine, 0, 0.42, 0, inkFlat, this.dark).scale.set(2.1, 1, 1.6); }
     if (type === 'splitter') { this.seam = put(G.crack, this.spine, 0, 0.3, 0, inkFlat, this.dark); this.seam.rotation.z = 0.22; }
     if (type === 'ghost') { mat.transparent = true; for (const o of this.parts) o.castShadow = false; }
     if (type === 'host') put(G.helm, this.head, 0, 0.17, -0.005, inkFlat, this.dark).scale.set(1.12, 1.25, 1.12);
     if (type === 'sniper') { // a hood with one glowing eye and a rifle as long as he is
       put(G.helm, this.head, 0, 0.2, -0.005, inkFlat, this.dark).scale.set(1.2, 1.7, 1.2); put(G.lens, this.head, 0, 0.13, -0.15, glowRed, this.dark); put(G.pad, this.spine, 0, 0.1, 0.12, inkFlat, this.dark).scale.set(1.7, 3.4, 0.9);
-      put(new THREE.BoxGeometry(0.035, 0.035, 1.25), this.gun, 0, 0.034, -0.7, inkFlat, this.dark); put(new THREE.BoxGeometry(0.06, 0.06, 0.22), this.gun, 0, 0.095, -0.05, inkFlat, this.dark); put(new THREE.BoxGeometry(0.07, 0.07, 0.12), this.gun, 0, 0.034, -1.34, inkFlat, this.dark);
+      put(slab(0.035, 0.035, 1.25), this.gun, 0, 0.034, -0.7, inkFlat, this.dark); put(slab(0.06, 0.06, 0.22), this.gun, 0, 0.095, -0.05, inkFlat, this.dark); put(slab(0.07, 0.07, 0.12), this.gun, 0, 0.034, -1.34, inkFlat, this.dark);
     }
     if (type === 'hunter') { // black hood and a long rifle: these are the ones that aim at you
       put(G.helm, this.head, 0, 0.17, -0.005, inkFlat, this.dark).scale.set(1.12, 1.25, 1.12); put(G.pad, this.spine, 0, 0.42, 0, inkFlat, this.dark).scale.set(1.9, 0.8, 1.5);
-      const b = put(new THREE.BoxGeometry(0.03, 0.03, 0.62), this.gun, 0, 0.034, -0.42, inkFlat, this.dark); b.castShadow = true; put(new THREE.BoxGeometry(0.04, 0.05, 0.16), this.gun, 0, 0.085, -0.08, inkFlat, this.dark);
+      const b = put(slab(0.03, 0.03, 0.62), this.gun, 0, 0.034, -0.42, inkFlat, this.dark); b.castShadow = true; put(slab(0.04, 0.05, 0.16), this.gun, 0, 0.085, -0.08, inkFlat, this.dark);
     }
     if (type === 'shield') { this.shield = put(G.shield, this.g, -0.04, 1.02, -0.56, inkFlat, this.dark); }
     if (type === 'armor') {
       this.plates = [put(G.plate, this.spine, 0, 0.26, 0, inkFlat, this.dark), put(G.helm, this.head, 0, 0.19, -0.01, inkFlat, this.dark), ...this.arms.map((q) => put(G.pad, q.a, 0, 0.0, 0, inkFlat, this.dark)), ...this.legs.map((q) => put(G.greave, q.a, 0, -0.2, 0, inkFlat, this.dark))];
     }
-    if (type === 'dodger') { const b = put(new THREE.BoxGeometry(0.2, 0.05, 0.12), this.head, 0, 0.17, -0.07, inkFlat, this.dark); b.rotation.x = 0.06; for (const q of this.legs) put(G.greave, q.e, 0, -0.18, 0, inkFlat, this.dark).scale.set(0.9, 1.1, 0.9); }
+    if (type === 'dodger') { const b = put(slab(0.2, 0.05, 0.12), this.head, 0, 0.17, -0.07, inkFlat, this.dark); b.rotation.x = 0.06; for (const q of this.legs) put(G.greave, q.e, 0, -0.18, 0, inkFlat, this.dark).scale.set(0.9, 1.1, 0.9); }
     this.hat = this.dark.filter((o) => o.parent === this.head && o.geometry !== G.lens);
   }
   pose(e, t) { // e: { aim 0..1, v speed, stun, dodgeT, phase }
