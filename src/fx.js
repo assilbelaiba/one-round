@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { env } from './world.js';
 
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), AX = new THREE.Vector3();
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), AX = new THREE.Vector3(), HID = new THREE.Matrix4().makeScale(0, 0, 0);
 const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a)), sr = (a) => (Math.random() - 0.5) * 2 * a;
 
 function chunk(flat) { // an irregular splinter
@@ -16,7 +16,7 @@ class Shards {
     this.n = n; this.i = 0; this.live = 0; this.m = new THREE.InstancedMesh(chunk(flat), mat, n); this.m.frustumCulled = false; this.m.castShadow = shadow;
     this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.ax = new Float32Array(n * 3); this.a = new Float32Array(n); this.w = new Float32Array(n);
     this.s = new Float32Array(n * 3); this.life = new Float32Array(n); this.fl = new Float32Array(n); this.rest = new Uint8Array(n);
-    this.m.count = 0; this.m.visible = false; this.m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.m);
+    for (let i = 0; i < n; i++) this.m.setMatrixAt(i, HID); scene.add(this.m);
   }
   add(x, y, z, vx, vy, vz, size, life, floor) {
     const i = this.i; this.i = (i + 1) % this.n; const k = i * 3;
@@ -24,13 +24,13 @@ class Shards {
     AX.set(sr(1), sr(1), sr(1)).normalize(); this.ax[k] = AX.x; this.ax[k + 1] = AX.y; this.ax[k + 2] = AX.z; this.a[i] = rnd(6.3); this.w[i] = sr(11);
     this.s[k] = size * rnd(0.6, 1.3); this.s[k + 1] = size * rnd(0.6, 1.7); this.s[k + 2] = size * rnd(0.5, 1.1); this.life[i] = life * rnd(0.7, 1.2); this.fl[i] = floor; this.rest[i] = 0;
   }
-  clear() { this.life.fill(0); this.m.count = 0; this.m.visible = false; }
+  clear() { this.life.fill(0); for (let i = 0; i < this.n; i++) this.m.setMatrixAt(i, HID); this.m.instanceMatrix.needsUpdate = true; }
   update(dt, sim) {
-    let c = 0; // the living are packed at the front, and only those are drawn
+    let any = false;
     for (let i = 0; i < this.n; i++) {
-      if (this.life[i] <= 0) continue;
+      if (this.life[i] <= 0) continue; any = true;
       const k = i * 3; this.life[i] -= dt;
-      if (this.life[i] <= 0) continue;
+      if (this.life[i] <= 0) { this.m.setMatrixAt(i, HID); continue; }
       if (!this.rest[i]) {
         const p = this.p, v = this.v; v[k + 1] -= 11 * dt; const drag = Math.exp(-0.7 * dt); v[k] *= drag; v[k + 2] *= drag;
         p[k] += v[k] * dt; p[k + 1] += v[k + 1] * dt; p[k + 2] += v[k + 2] * dt; this.a[i] += this.w[i] * dt;
@@ -42,9 +42,9 @@ class Shards {
       }
       const z = Math.min(1, this.life[i] / 0.7);
       P.set(this.p[k], this.p[k + 1], this.p[k + 2]); AX.set(this.ax[k], this.ax[k + 1], this.ax[k + 2]); Q.setFromAxisAngle(AX, this.a[i]); S.set(this.s[k] * z, this.s[k + 1] * z, this.s[k + 2] * z);
-      this.m.setMatrixAt(c++, M.compose(P, Q, S));
+      this.m.setMatrixAt(i, M.compose(P, Q, S));
     }
-    this.m.count = c; this.m.visible = c > 0; if (c) { const a = this.m.instanceMatrix; a.clearUpdateRanges(); a.addUpdateRange(0, c * 16); a.needsUpdate = true; }
+    if (any || this.was) this.m.instanceMatrix.needsUpdate = true; this.was = any;
   }
 }
 

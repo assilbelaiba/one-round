@@ -1,6 +1,6 @@
 // Turns the state of the rules (sim.js) into a picture, and moves the camera.
 import * as THREE from 'three';
-import { buildWorld, inkFlat, makeEnv, mood, samples } from './world.js';
+import { buildWorld, inkFlat, makeEnv, mood } from './world.js';
 import { Figure, redMat, bulletMesh, pistol } from './actors.js';
 import { FX } from './fx.js';
 import { Post } from './post.js';
@@ -12,7 +12,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class View {
   constructor(canvas) {
-    const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance', stencil: false }));
+    const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
     r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = true;
     const s = (this.scene = new THREE.Scene()); s.background = new THREE.Color(0xe9ebee); s.fog = new THREE.Fog(0xe9ebee, 26, 92);
     this.cam = new THREE.PerspectiveCamera(78, 1, 0.03, 160); this.cam.rotation.order = 'YXZ'; s.add(this.cam);
@@ -29,15 +29,11 @@ export class View {
     this.w = w; this.h = h; const pr = Math.min(devicePixelRatio || 1, 1.75) * this.scale; this.r.setPixelRatio(pr); this.r.setSize(w, h, false);
     this.post.size(Math.round(w * pr), Math.round(h * pr)); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
   }
-  setQuality(q) { // q: size of the picture, edge smoothing (0, 2 or 4), shadow detail
-    if (q === this.tier) return; this.tier = q; this.scale = q.scale; this.post.smooth(q.smooth); const n = q.shadow;
-    if (this.sun.shadow.mapSize.x !== n) { this.sun.shadow.mapSize.set(n, n); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } this.resize(this.w, this.h);
-  }
-  get gpu() { const gl = this.r.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); }
+  setQuality(scale, low) { if (scale === this.scale && low === this.low) return; this.scale = scale; this.low = low; this.post.samples(low ? 0 : 4); const n = low ? 1024 : 2048; if (this.sun.shadow.mapSize.x !== n) { this.sun.shadow.mapSize.set(n, n); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } this.resize(this.w, this.h); }
 
   lights(k, L = {}) { // k = 0: a white room, 1: a black one, lit by you and by what you break
     this.gloom = k; this.night = k > 0.5; const c = this.scene.background.setRGB(1, 1, 1).set(0xe9ebee).lerp(new THREE.Color(0x020203), k), f = this.scene.fog; f.color.copy(c); const mix = (a, b) => a + (b - a) * k;
-    f.near = L.fog ? 5 : mix(26, 14); f.far = L.fog ? 25 : mix(92, 70); this.sky.intensity = mix(2.45, 0.012); this.sun.intensity = mix(1, 0); this.torch.intensity = mix(0, 3.2); this.torch.distance = 8; this.torch.visible = !!L.dark; mood.half.value = L.mirror ? 1 : 0;
+    f.near = L.fog ? 5 : mix(26, 14); f.far = L.fog ? 25 : mix(92, 70); this.sky.intensity = mix(2.45, 0.012); this.sun.intensity = mix(1, 0); this.torch.intensity = mix(0, 3.2); this.torch.distance = 8; mood.half.value = L.mirror ? 1 : 0;
   }
   flare(p, k = 1) { // a wave of light: it runs through the dark and shows every wall and everyone it passes
     if (!this.level?.dark) return; const i = (this.fi = ((this.fi || 0) + 1) % 4); this.flares[i] = { p: p.slice(), r: 0.5, k }; mood.waves.value[i].set(...p, 0.5); mood.power.value[i] = k;
@@ -46,26 +42,6 @@ export class View {
     if (!sim.level.dark) return; const want = flying ? 1 : 0; let k = this.gloom; if (k !== want) { k = want > k ? Math.min(1, k + real / 0.35) : Math.max(0, k - real / 0.3); this.lights(k, sim.level); if (want && k < 0.9 && Math.sin(this.time * 70) > 0.3) this.lights(k * 0.35, sim.level), (this.gloom = k); }
     this.flares.forEach((f, i) => { if (!f) return; const from = f.r; f.r += 26 * dt; f.k *= Math.exp(-0.95 * dt); if (f.r > 62) { this.flares[i] = null; mood.power.value[i] = 0; return; } mood.waves.value[i].w = f.r; mood.power.value[i] = f.k; for (const e of sim.s.en) { const d = Math.hypot(e.p[0] - f.p[0], e.p[1] + 1 - f.p[1], e.p[2] - f.p[2]); if (d >= from - 0.5 && d < f.r) e.seen = 1; } });
     const b = sim.s.b; for (const e of sim.s.en) { e.seen = Math.max(flying ? 0 : 1, (e.seen || 0) * Math.exp(-0.85 * dt), b && Math.hypot(e.p[0] - b.p[0], e.p[1] + 1 - b.p[1], e.p[2] - b.p[2]) < 6 ? 1 : 0); }
-  }
-  // The browser prepares an effect the first time it is drawn, and that freezes the picture for a moment. So before you play, all of them
-  // are sent off to be prepared in the background, and each is drawn once, unseen, when it is ready. First without the torch, then with it (dark rooms).
-  warm(ms = 0) { // ms: how long this may take now
-    const f = this.fx, r = this.r, was = this.torch.visible; if (this.round > 1) return;
-    if (!this.todo) {
-      if (this.round === undefined) {
-        f.tr.setColorAt(0, f.hot); const g = this.bullet.children[0].geometry; this.round = 0; this.own = [f.red.m, f.ink.m, f.white.m, f.glass.m, f.tr, f.sl, f.ls, f.trail.m, f.cuts[0], f.waves[0], f.balls[0]];
-        this.extra = [new THREE.Mesh(g, redMat()), new THREE.Mesh(g, Object.assign(redMat(), { transparent: true })), bulletMesh(), ...samples()]; for (const o of this.extra) { o.scale.setScalar(1e-5); o.traverse((q) => { q.frustumCulled = false; q.castShadow = true; }); }
-      }
-      const all = new THREE.Group(); all.add(...this.extra); this.torch.visible = this.round === 1; r.setRenderTarget(this.post.main); for (const o of [all, ...this.own]) r.compile(o, this.cam, this.scene); all.clear(); r.setRenderTarget(null);
-      this.torch.visible = was; this.todo = [...this.own, ...this.extra]; this.asked = performance.now(); return;
-    }
-    if (performance.now() - this.asked < 4000 && !r.info.programs.every((p) => p.isReady())) return;
-    const end = performance.now() + ms; this.torch.visible = this.round === 1;
-    do {
-      const o = this.todo.shift(), add = !o.parent, old = [o.visible, o.count, o.castShadow, o.frustumCulled]; if (add) { o.position.copy(this.cam.position); this.scene.add(o); }
-      o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh) o.count = Math.max(1, o.count); this.post.scene3d(this.scene, this.cam); [o.visible, o.count, o.castShadow, o.frustumCulled] = old; if (add) this.scene.remove(o);
-    } while (this.todo.length && performance.now() < end);
-    this.torch.visible = was; if (!this.todo.length) { this.todo = null; this.round++; }
   }
   load(sim, key) {
     this.level = sim.level; this.flares = [null, null, null, null]; mood.power.value.fill(0); this.lights(0, sim.level);
