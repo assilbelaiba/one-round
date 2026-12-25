@@ -57,15 +57,17 @@ export class View {
   fig(e) { e.solid = 1; e.soft = 0; let f = this.figs.get(e.id); if (!f) { f = new Figure(e.type, redMat()); this.figs.set(e.id, f); this.scene.add(f.g); } return f; }
 
   handle(ev, sim) { // things that happened in the rules since the last frame
-    const fx = this.fx, q = this.q; if (this.level?.dark) { const k = { fire: 0.9, kill: 1, graze: 0.7, parry: 0.6, perfect: 1, crack: 0.8, eshot: 0.22, eimpact: 0.12 }[ev.type]; if (k && ev.p) this.flare(ev.p, k); }
+    const fx = this.fx, q = this.q; if (this.level?.dark) { const k = { fire: 0.9, kill: 1, graze: 0.7, parry: 0.6, perfect: 1, crack: 0.8, hat: 0.6, eshot: 0.22, eimpact: 0.12 }[ev.type]; if (k && ev.p) this.flare(ev.p, k); }
     switch (ev.type) {
       case 'fire': fx.wave(ev.p, 0.7, 0.12, 0x0b0b0d); fx.trail.cut(); fx.heat.cut(); this.ripple(ev.p, 0.7); q.kick = 1; q.shake += 0.25; break;
       case 'hurt': fx.burst(fx.ink, ev.p, ev.d, 18, 5, 0.06); fx.wave(ev.p, ev.by ? 1.2 : 1.6, 0.2, 0xff2010); fx.glow(ev.p, ev.by ? 60 : 100); this.sting = 1; q.shake += 1.1; break;
       case 'kill': {
         const f = this.figs.get(ev.id); if (f) { const at = ev.by === 'bullet' && sim.s.b ? sim.s.b.p : [ev.p[0] - ev.d[0], ev.p[1] + 0.8, ev.p[2] - ev.d[2]]; f.g.visible = true; fx.figure(f, ev.d, at, ev.by === 'blast' ? 1.5 : 1); if (f.dark.length) fx.figure(f, ev.d, at, 0.8, fx.ink, f.dark); this.scene.remove(f.g); this.figs.delete(ev.id); }
-        const mid = [ev.p[0], ev.p[1] + (BALL[ev.kind] !== undefined ? 0 : ev.kind === 'shard' ? 0.5 : 1), ev.p[2]]; fx.wave(mid, 1.9 + ev.chain * 0.12, 0.24, 0xff2010); if (ev.by !== 'blast') fx.cut(mid, ev.d, 5 + Math.min(4, ev.chain * 0.5), ev.by === 'return'); fx.glow(mid, 48 + 8 * Math.min(8, ev.chain)); this.ripple(mid, 1); q.fov -= 7; q.shake += 0.42 + Math.min(0.3, ev.chain * 0.04); if (sim.level.endless ? ev.chain % 5 === 0 : !ev.left) this.inv = 1; this.killAt = mid; break;
+        const mid = [ev.p[0], ev.p[1] + (BALL[ev.kind] !== undefined ? 0 : ev.kind === 'shard' ? 0.5 : 1), ev.p[2]]; fx.wave(mid, 1.9 + ev.chain * 0.12, 0.24, 0xff2010); if (ev.by !== 'blast') fx.cut(mid, ev.d, 5 + Math.min(4, ev.chain * 0.5), ev.by === 'return'); fx.glow(mid, 48 + 8 * Math.min(8, ev.chain)); this.ripple(mid, 1); q.fov -= 7; q.shake += 0.42 + Math.min(0.3, ev.chain * 0.04); if (sim.level.endless ? ev.chain % 5 === 0 : !ev.left) this.inv = 1; this.killAt = mid;
+        if (ev.head) { const h = [ev.p[0], ev.p[1] + 1.67, ev.p[2]]; fx.wave(h, 1, 0.3, 0xff2010); fx.wave(h, 3.2, 0.42, 0xffffff); fx.burst(fx.red, h, ev.d, 26, 8, 0.06); fx.burst(fx.white, h, ev.d, 10, 7, 0.05); fx.glow(h, 130); this.flash = Math.max(this.flash, 0.35); q.fov -= 6; q.shake += 0.3; } break;
       }
       case 'crack': { const f = this.figs.get(ev.id); if (f) { for (const p of f.plates || []) p.visible = true; fx.figure(f, ev.d, ev.p, 1, fx.ink, f.plates); } fx.wave(ev.p, 1.1, 0.18, 0x0b0b0d); this.flash = 0.2; q.shake += 0.4; break; }
+      case 'hat': { const f = this.figs.get(ev.id); if (f?.hat) { fx.figure(f, ev.d, ev.p, 1.1, fx.ink, f.hat); for (const o of f.hat) o.visible = false; } fx.wave(ev.p, 0.9, 0.18, 0x0b0b0d); fx.glow(ev.p, 40); this.flash = Math.max(this.flash, 0.2); q.shake += 0.4; break; }
       case 'blocked': fx.burst(fx.ink, ev.p, ev.n, 16, 5, 0.07); fx.wave(ev.p, 0.9, 0.16, 0x0b0b0d, ev.n); q.shake += 0.5; break;
       case 'glass': fx.pane(sim.map.glass[ev.id], ev.p, ev.d); q.shake += 0.12; break;
       case 'graze': fx.burst(fx.white, ev.p, ev.n, 9, 3.5, 0.05); fx.wave(ev.p, 0.4, 0.12, 0x222226, ev.n); q.shake += 0.16; break;

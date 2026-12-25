@@ -742,6 +742,12 @@ var CFG = {
   // metres one full tank of momentum lasts
   KILL_MOM: 0.42,
   // momentum given back by a kill
+  HEAD_MOM: 0.6,
+  // momentum given back by a headshot
+  HAT_MOM: 0.1,
+  // momentum given back by breaking what he wears on his head
+  HEAD_R: 0.2,
+  // a headshot: your flight line passes this close to the middle of his head
   GRAZE: 0.56,
   // hit a wall flatter than this (sin of the angle) and you skip off it
   BULLET_R: 0.07,
@@ -879,7 +885,12 @@ function rayBox(b, o, d, len) {
   }
   return t0;
 }
+var HATS = ["hunter", "sniper", "dodger", "host"];
 var BALL = { drone: 0.15, core: 0.2, segment: 0.35, head: 0.5, rival: 0.15, last: 0.75 };
+var headOf = (e) => {
+  const k = e.type === "runner" || e.type === "bomber" ? 0.24 : 0, f = dirOf(e.yaw, 0);
+  return [e.p[0] + f[0] * k, e.p[1] + (k ? 1.62 : 1.67), e.p[2] + f[2] * k];
+};
 var ghostly = (e, t) => {
   const k = (t + e.phase) % 2.3;
   return k < 1.05 ? 1 : k < 1.25 ? 1 - (k - 1.05) / 0.2 : k < 2.1 ? 0 : (k - 2.1) / 0.2;
@@ -950,6 +961,7 @@ var Sim = class {
       score: 0,
       best: 0,
       perfects: 0,
+      heads: 0,
       body: { p: [sp[0], sp[1], sp[2]], yaw: level.yaw || 0, pitch: 0, v: 0 },
       b: null,
       en: [],
@@ -1009,6 +1021,7 @@ var Sim = class {
       cd: (e.delay ?? 1.6 + n % 4 * 0.7) * (e.type === "hunter" ? this.diff.hFirst : this.diff.first),
       v: 0,
       inv: 0,
+      hat: HATS.includes(e.type) ? 1 : 0,
       stun: 0,
       dodgeCd: 0,
       dodgeT: 0,
@@ -1331,6 +1344,15 @@ var Sim = class {
         this.emit("clash", { p: p.slice(), n });
         continue;
       }
+      const head = this.onHead(b, e);
+      if (head && e.hat) {
+        e.hat = 0;
+        e.inv = 0.22;
+        e.stun = 0.7;
+        b.mom = min2(1, b.mom + CFG.HAT_MOM);
+        this.emit("hat", { id: e.id, p: headOf(e), d: b.d.slice() });
+        continue;
+      }
       e.hp--;
       if (e.boss) b.safe = 0.3;
       if (e.hp > 0) {
@@ -1339,7 +1361,7 @@ var Sim = class {
         b.mom = min2(1, b.mom + 0.2);
         this.emit("crack", { id: e.id, p: p.slice(), d: b.d.slice() });
         if (e.boss) cracked(this, e);
-      } else this.kill(e, "bullet", b.d);
+      } else this.kill(e, "bullet", b.d, head);
     }
     for (const o of m.solids) {
       const h = sphereBox(o, p, CFG.BULLET_R);
@@ -1367,6 +1389,11 @@ var Sim = class {
       }
     }
     return true;
+  }
+  onHead(b, e) {
+    if (BALL[e.type] !== void 0 || e.type === "shard") return false;
+    const r = sub(headOf(e), b.p), k = dot(r, b.d);
+    return k > 0 && dot(r, r) - k * k <= CFG.HEAD_R ** 2;
   }
   exact(b, e) {
     const r = sub(e.p, b.p), k = dot(r, b.d);
@@ -1503,15 +1530,16 @@ var Sim = class {
   hitBox(o, p, r) {
     return sphereBox(o, p, r);
   }
-  kill(e, by, d) {
+  kill(e, by, d, head = false) {
     const s = this.s;
     e.dead = 1;
     s.kills++;
     let chain = 1;
     if (s.b) {
       chain = ++s.b.kills;
-      s.b.mom = min2(1, s.b.mom + (by === "blast" ? 0.2 : CFG.KILL_MOM));
+      s.b.mom = min2(1, s.b.mom + (by === "blast" ? 0.2 : head ? CFG.HEAD_MOM : CFG.KILL_MOM));
     }
+    if (head) s.heads++;
     if (!s.result) s.best = max2(s.best, chain);
     this.points(100 * chain);
     if (e.type === "bomber") s.bombs.push({ p: [e.p[0], e.p[1] + 0.9, e.p[2]], t: 0.05 });
@@ -1523,7 +1551,7 @@ var Sim = class {
       h.stun = 0.5;
     }
     fell(this, e);
-    this.emit("kill", { id: e.id, kind: e.type, p: e.p.slice(), yaw: e.yaw, d: d.slice(), by, chain, left: s.en.filter((x) => !x.dead).length });
+    this.emit("kill", { id: e.id, kind: e.type, p: e.p.slice(), yaw: e.yaw, d: d.slice(), by, chain, head, left: s.en.filter((x) => !x.dead).length });
   }
   smash(id, p, d) {
     this.s.glass[id] = 1;
@@ -2477,4 +2505,4 @@ var db = {
     return r[0];
   }
 };
-Deno.serve((req) => handle(req, db, "09ea23f707"));
+Deno.serve((req) => handle(req, db, "e5c61e90a3"));

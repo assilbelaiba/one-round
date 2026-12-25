@@ -94,12 +94,12 @@ function finish() { // the level is over and won, or an endless run ended
   const rows = []; let head, line;
   if (endless) {
     const b = save.endless, rec = s.score > b.score; head = rec ? 'New best' : 'Over'; line = (G.onFoot && ONFOOT[s.why]) || WHY[s.why]; b.score = Math.max(b.score, s.score); b.wave = Math.max(b.wave, s.wave); b.chain = Math.max(b.chain, s.best);
-    rows.push(['Score', s.score.toLocaleString('en')], ['Best score', b.score.toLocaleString('en')], ['Wave', s.wave], ['Longest flight', s.best + (s.best === 1 ? ' kill' : ' kills')]); if (s.perfects) rows.push(['Perfect returns', s.perfects]);
+    rows.push(['Score', s.score.toLocaleString('en')], ['Best score', b.score.toLocaleString('en')], ['Wave', s.wave], ['Longest flight', s.best + (s.best === 1 ? ' kill' : ' kills')]); if (s.heads) rows.push(['Headshots', s.heads]); if (s.perfects) rows.push(['Perfect returns', s.perfects]);
   } else {
     const id = LEVELS[G.i - 1].name, o = save.best[id] || { shots: 99, t: 999 }, one = s.shots === 1; save.best[id] = { shots: Math.min(o.shots, s.shots), t: Math.min(o.t, +s.wonAt.toFixed(2)) }; save.last = G.i;
     head = one ? 'One round' : 'Clear'; line = one ? (LEVELS[G.i - 1].boss ? 'One shot. One boss down.' : 'One shot. Everyone down.') : s.shots === 2 ? 'Two rounds, two stars. One round earns the third.' : `${s.shots} rounds, one star. Use fewer rounds for more stars.`;
     rows.push(['Rounds used', s.shots], ['World time', s.wonAt.toFixed(2) + ' s'], ['Best time', save.best[id].t.toFixed(2) + ' s']);
-    if (s.perfects) rows.push(['Perfect returns', s.perfects]);
+    if (s.heads) rows.push(['Headshots', s.heads]); if (s.perfects) rows.push(['Perfect returns', s.perfects]);
     if (G.i === LEVELS.length) line = 'That was the last room. ' + line; else if (G.i === lastOf(actOf(G.i))) line += ` Next act: ${ACTS[actOf(G.i) + 1].name}.`;
   }
   $('stars').hidden = endless; if (!endless) { const n = starsFor(s.shots); $('stars').setAttribute('aria-label', `${n} of 3 stars`); $('stars').replaceChildren(...[0, 1, 2].map((k) => { const e = document.createElement('i'); e.className = k < n ? 'on' : ''; e.style.setProperty('--d', 0.25 + k * 0.28 + 's'); if (k < n) setTimeout(() => { if (G.state === 'result') play('star', { n: k }); }, 330 + k * 280); return e; })); }
@@ -129,7 +129,7 @@ class Film {
     music(real, 1, Math.min(1, (this.sim.s.b?.kills || 0) / 6 + 0.15));
     this.slow = Math.max(0, this.slow - real); let used = 0; const rate = this.slow > 0 ? 0.22 : this.speed; this.owed += real * rate;
     while (this.i < this.log.length && this.owed > 0) { const e = this.log[this.i++]; this.sim.step(e); this.owed -= e.dt; used += e.dt; }
-    for (const ev of this.sim.events) { if (ev.type === 'perfect' && this.words) { word('Perfect', 'perfect'); this.slow = 0.12; } view.handle(ev, this.sim); if (this.loud && ev.type !== 'ceiling' && ev.type !== 'won' && ev.type !== 'lost' && ev.type !== 'eshot') play(ev.type, ev); if (ev.type === 'kill' && ev.by === 'bullet') this.slow = 0.09; if (ev.type === 'kill' && this.words && !($('word').className === 'perfect' && performance.now() - wordAt < 900)) word(this.key === 'L0' ? ev.chain : WORDS[this.sim.s.kills - 1]); } this.sim.events.length = 0;
+    for (const ev of this.sim.events) { if (ev.type === 'perfect' && this.words) { word('Perfect', 'perfect'); this.slow = 0.12; } view.handle(ev, this.sim); if (this.loud && ev.type !== 'ceiling' && ev.type !== 'won' && ev.type !== 'lost' && ev.type !== 'eshot') play(ev.type, ev); if (ev.type === 'kill' && ev.by === 'bullet') this.slow = 0.09; if (ev.type === 'kill' && this.words && !($('word').className === 'perfect' && performance.now() - wordAt < 900)) word(ev.head ? 'Headshot' : this.key === 'L0' ? ev.chain : WORDS[this.sim.s.kills - 1]); } this.sim.events.length = 0;
     if (this.i >= this.log.length) { this.wait += real; used = real * 0.25; this.owed = 0; if (this.wait > 1.3) { if (this.next) return this.next(); this.loud = false; this.reset(); } }
     view.update(this.sim, used, real, { film: true, fast: 0.35, slow: 0.1, phase: this.sim.s.b || this.i < this.log.length ? null : 'impact' });
   }
@@ -169,11 +169,11 @@ function playFrame(real, forced) { // forced: inputs from a test bot instead of 
 }
 function event(ev) {
   view.handle(ev, G.sim); const s = G.sim.s; if (ev.type !== 'ceiling') play(ev.type, ev);
-  if (ev.type === 'kill') { G.stop = Math.max(G.stop, 0.085 + Math.min(0.05, ev.chain * 0.008)); G.kslow = 0.3; pop(); if (performance.now() - (G.title || 0) < 900 || ($('word').className === 'perfect' && performance.now() - wordAt < 900)) { /* let PERFECT, or the name of a phase, finish */ } else if (G.i === 0) word(ev.chain > 12 ? ev.chain : WORDS[ev.chain - 1], ev.chain >= 5); else if (ev.left) word(WORDS[s.kills - 1] || s.kills); }
+  if (ev.type === 'kill') { G.stop = Math.max(G.stop, 0.085 + Math.min(0.05, ev.chain * 0.008)); G.kslow = 0.3; pop(); if (performance.now() - (G.title || 0) < 900 || ($('word').className === 'perfect' && performance.now() - wordAt < 900)) { /* let PERFECT, or the name of a phase, finish */ } else if (ev.head && (G.i === 0 || ev.left)) { G.stop = Math.max(G.stop, 0.14); G.kslow = 0.45; pop(true); word('Headshot', true); } else if (G.i === 0) word(ev.chain > 12 ? ev.chain : WORDS[ev.chain - 1], ev.chain >= 5); else if (ev.left) word(WORDS[s.kills - 1] || s.kills); }
   if (ev.type === 'phase') { G.stop = 0.2; G.kslow = 0.9; G.title = performance.now(); word(ev.name, true); $('b-name').dataset.n = ev.n; }
   if (ev.type === 'perfect') { G.stop = 0.17; G.kslow = 0.6; pop(true); word('Perfect', 'perfect'); }
   if (ev.type === 'fire') { $('intro').classList.remove('on'); if (level().dark) play('lights'); }
-  if (ev.type === 'crack' || ev.type === 'blocked') G.stop = 0.07; if (ev.type === 'parry') { G.stop = 0.07; pop(); } if (ev.type === 'hurt') { G.stop = 0.09; bite = { t: performance.now(), loss: ev.loss }; }
+  if (ev.type === 'crack' || ev.type === 'hat' || ev.type === 'blocked') G.stop = 0.07; if (ev.type === 'parry') { G.stop = 0.07; pop(); } if (ev.type === 'hurt') { G.stop = 0.09; bite = { t: performance.now(), loss: ev.loss }; }
   Tips.event(ev, s);
   if (ev.type === 'wave' && ev.wave > 1) word('Wave ' + ev.wave, true);
   if (ev.type === 'spent' && !G.ended) { G.phase = 'impact'; G.pt = 0; }
@@ -262,7 +262,7 @@ function bang(q, z) { // the red ! itself, with an arrow when the bullet is outs
 
 // --- Tips bar: the level's hint first, then general tips while you aim; during a flight it only speaks up when something matters
 const keys = (t) => t.replaceAll('{W}', wKey);
-const GENERAL = ['Red cross in your circle: you would break on that wall. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A hood’s bullet bursts when it passes close to you, and costs almost as much as a kill gives back. Face it and break it, or stay well clear.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
+const GENERAL = ['Red cross in your circle: you would break on that wall. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'Fly through a head for a headshot: more momentum back. Anyone with something black on his head needs two head hits. His body is easier.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A hood’s bullet bursts when it passes close to you, and costs almost as much as a kill gives back. Face it and break it, or stay well clear.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
 const BOSS_TIPS = {
   giant: ['His arms swing at you when you fly close. No shoulder, no arm.', 'He stomps when you fly low, and a red ring runs over the floor. Fly above it. No knees, no stomp.', 'Once he is hurt, his eyes burn. Get behind him or behind a pillar.', 'His left hand shoots your body. His right hand shoots you.', 'After six crystals his heart opens. It moves every time you hit it: chest, back, head.'],
   snake: ['Only the glowing tail can be hurt. The next piece becomes the new tail.', 'Its armour shuts for a moment after every five pieces.', 'When only the head is left, it goes for your body.'],
@@ -302,6 +302,8 @@ const Tips = {
     if (G.sim.level.boss === 'gun' && (ev.type === 'open' || ev.type === 'reload')) return;
     if (ev.type === 'open') this.say('open', 'His heart is open. Three hits.', { times: 5, secs: 4 });
     if (ev.type === 'reload') this.say('reload', 'It reloaded. Six more, turning the other way.', { times: 5, secs: 4 });
+    if (ev.type === 'kill' && ev.head) this.say('head', 'Headshot! That gives back more momentum than a normal kill.', { warn: false, times: 2 });
+    if (ev.type === 'hat') this.say('hat', 'You broke what he wore on his head. Hit it again for the headshot, or take the body.', { warn: false, times: 4 });
     if (ev.type === 'perfect') { this.lock = 0; this.say('perfect', 'Perfect! Dead centre sends the bullet back at him.', { warn: false, times: 3 }); }
     if (ev.type === 'parry' && ev.you) this.say('parry', 'Bullet broken. Line up until its sight turns green and it flies back at him.', { warn: false, times: 3 });
   },

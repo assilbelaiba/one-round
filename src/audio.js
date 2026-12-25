@@ -25,6 +25,7 @@ const SCALE = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
 const S = {
   fire() { hiss('lowpass', 7000, 300, 0.7, 0.35, 1, 0, out); tone('square', 190, 38, 0.22, 0.5, 0, out); hiss('highpass', 2500, 5000, 0.5, 0.06, 0.6, 0, out); },
   kill(e) { hiss('bandpass', 3800, 900, 0.8, 0.28, 0.8, 0, out); hiss('highpass', 5000, 9000, 0.7, 0.05, 0.9, 0, out); pings(11, 1800, 7500, 0.3, 0.07); pings(8, 2600, 5200, 0.7, 0.03); tone('sine', 150, 30, 0.55, 1, 0, out); hiss('bandpass', 900, 200, 1.4, 0.18, 0.6, 0.03, out); const n = SCALE[Math.min(SCALE.length - 1, (e.chain || 1) - 1)], f = 164.8 * 2 ** (n / 12); tone('sawtooth', f, f * 0.995, 0.5, 0.16, 0.01, out); tone('square', f * 2, f * 2, 0.3, 0.06, 0.01, out); },
+  hat() { S.crack(); S.blocked(); },
   hurt() { tone('sawtooth', 220, 55, 0.3, 0.4, 0, out); hiss('bandpass', 1200, 300, 1, 0.2, 0.8, 0, out); tone('square', 880, 440, 0.12, 0.12, 0, out); },
   alarm() { tone('square', 988, 988, 0.05, 0.1, 0, out); tone('square', 988, 988, 0.05, 0.1, 0.09, out); },
   star(e) { const f = 392 * 2 ** ((e.n * 4) / 12); tone('triangle', f, f, 0.5, 0.35, 0, out); tone('sine', f * 2, f * 2, 0.6, 0.16, 0.01, out); hiss('highpass', 5000, 8000, 1, 0.12, 0.25, 0, out); tone('sine', 110, 40, 0.18, 0.5, 0, out); },

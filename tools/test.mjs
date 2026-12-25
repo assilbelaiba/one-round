@@ -43,6 +43,14 @@ console.log('ok  all levels cleared with one round each, all positions valid');
   }
   console.log('ok  incoming bullets: hurt from the side, broken head-on, never fired at a body');
 }
+{ // headshots: more momentum, and anything worn on the head has to break first
+  const shoot = (type, y, n = 1, mom = 0.1) => { const sim = new Sim({ size: [30, 9, 40], spawn: [0, 0, 18], rounds: 3, enemies: [{ type, p: [0, 0, 0], passive: 1, yaw: Math.PI }, { type: 'gun', p: [12, 0, -18], passive: 1 }] }), out = []; const e = sim.s.en[0];
+    sim.step({ dt: 1 / 60, fire: true }); for (let k = 0; k < n; k++) { const b = sim.s.b, m = (e.p = [0, 0, 0], e.inv = 0, e.dodgeCd = 9, sim.s.eb = [], b.p = [0, y, 3], b.d = [0, 0, -1], b.yaw = b.pitch = 0, b.mom = mom); sim.events.length = 0; let ev; for (let i = 0; i < 40 && !ev; i++) { const was = b.mom; sim.step({ dt: 1 / 120 }); ev = sim.events.find((q) => ['kill', 'hat', 'crack'].includes(q.type) && q.id === e.id); if (ev) out.push([ev.type + (ev.head ? ' head' : ''), b.mom - was]); sim.events.length = 0; } } return { out, heads: sim.s.heads, sim }; };
+  const [body] = shoot('gun', 1.1).out, [head] = shoot('gun', 1.67).out; assert.equal(body[0], 'kill'); assert.equal(head[0], 'kill head'); assert.ok(Math.abs(head[1] - body[1] - (CFG.HEAD_MOM - CFG.KILL_MOM)) < 0.01, 'a headshot gives back more: ' + head[1] + ' against ' + body[1]);
+  assert.equal(shoot('gun', 1.35).out[0][0], 'kill', 'the shoulders are not the head');
+  for (const type of ['hunter', 'sniper', 'dodger', 'host']) { assert.deepEqual(shoot(type, 1.67, 2).out.map((q) => q[0]), ['hat', 'kill head'], type); assert.deepEqual(shoot(type, 1.1).out.map((q) => q[0]), ['kill'], type + ': one hit to the body'); }
+  assert.deepEqual(shoot('armor', 1.67, 2).out.map((q) => q[0]), ['crack', 'kill head']); console.log('ok  headshots give back more, and headgear breaks first');
+}
 { // the perfect return: dead centre only, straight back at the shooter, and never a danger to you
   const room = { size: [30, 9, 40], spawn: [0, 0, 18], rounds: 1, enemies: [{ type: 'hunter', p: [0, 0, -12], delay: 99 }] };
   const meet = (off) => { const sim = new Sim(room), seen = []; sim.step({ dt: 0.02, fire: true }); const shooter = sim.s.en[0].id; sim.s.eb.push({ id: 99, p: [off, 1.58, 8], d: [0, 0, 1], age: 0, sp: 13, you: 1, from: shooter }); for (let i = 0; i < 400 && !sim.s.result; i++) { if (sim.s.perfects && sim.s.b) sim.endFlight('spent'); sim.step({ dt: 1 / 60 }); seen.push(...sim.events); sim.events.length = 0; } return { sim, seen, types: seen.map((e) => e.type) }; };

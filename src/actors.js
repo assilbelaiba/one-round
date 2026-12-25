@@ -87,6 +87,7 @@ export class Figure {
       this.plates = [put(G.plate, this.spine, 0, 0.26, 0, inkFlat, this.dark), put(G.helm, this.head, 0, 0.19, -0.01, inkFlat, this.dark), ...this.arms.map((q) => put(G.pad, q.a, 0, 0.0, 0, inkFlat, this.dark)), ...this.legs.map((q) => put(G.greave, q.a, 0, -0.2, 0, inkFlat, this.dark))];
     }
     if (type === 'dodger') { const b = put(new THREE.BoxGeometry(0.2, 0.05, 0.12), this.head, 0, 0.17, -0.07, inkFlat, this.dark); b.rotation.x = 0.06; for (const q of this.legs) put(G.greave, q.e, 0, -0.18, 0, inkFlat, this.dark).scale.set(0.9, 1.1, 0.9); }
+    this.hat = this.dark.filter((o) => o.parent === this.head && o.geometry !== G.lens);
   }
   pose(e, t) { // e: { aim 0..1, v speed, stun, dodgeT, phase }
     const s = Math.sin, k = e.phase || 0;

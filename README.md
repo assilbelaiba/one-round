@@ -19,6 +19,7 @@ A 3D shooter for the browser. You fire once, and from then on **you are the bull
 - **Walls:** a black arrow means you will skip off, a red cross means you will break.
 - **Who shoots at what:** black hoods shoot at you, everyone else at the body you left behind. A bullet keeps flying after its shooter dies.
 - **Incoming bullets:** a red `!` shows where one comes from. Face it to break it. If it slips past you closer than 1.6 metres, it bursts and costs almost as much momentum as a kill gives back.
+- **Headshots:** fly through a head and you get 60% of your momentum back, where a normal kill gives 42%. Hoods, snipers, dodgers and armour wear something on their head: the first head hit only breaks that, the second is the headshot.
 - **Perfect:** face a hood's bullet squarely, within about 6 degrees, and it flies back at him. Its sight turns green when you are lined up.
 
 ## The five acts

@@ -12,6 +12,9 @@ export const CFG = {
   MAX_DEV: 1.45,      // how far the aim can lead the bullet's heading, radians
   RANGE: 62,          // metres one full tank of momentum lasts
   KILL_MOM: 0.42,     // momentum given back by a kill
+  HEAD_MOM: 0.6,      // momentum given back by a headshot
+  HAT_MOM: 0.1,       // momentum given back by breaking what he wears on his head
+  HEAD_R: 0.2,        // a headshot: your flight line passes this close to the middle of his head
   GRAZE: 0.56,        // hit a wall flatter than this (sin of the angle) and you skip off it
   BULLET_R: 0.07,
   ENEMY_R: 0.62,      // generous: near misses feel bad
@@ -100,7 +103,10 @@ export function rayBox(b, o, d, len) {
   return t0;
 }
 
+export const HATS = ['hunter', 'sniper', 'dodger', 'host']; // something on their head: the first head hit only breaks that (armour works the same way, through its two hits)
 export const BALL = { drone: 0.15, core: 0.2, segment: 0.35, head: 0.5, rival: 0.15, last: 0.75 }; // round enemies and their extra size
+// The middle of a head. The ones who run lean forward
+export const headOf = (e) => { const k = e.type === 'runner' || e.type === 'bomber' ? 0.24 : 0, f = dirOf(e.yaw, 0); return [e.p[0] + f[0] * k, e.p[1] + (k ? 1.62 : 1.67), e.p[2] + f[2] * k]; };
 // How solid a ghost is: 1 while he can be hit, 0 while he is gone, in between as a warning
 export const ghostly = (e, t) => { const k = (t + e.phase) % 2.3; return k < 1.05 ? 1 : k < 1.25 ? 1 - (k - 1.05) / 0.2 : k < 2.1 ? 0 : (k - 2.1) / 0.2; };
 
@@ -140,7 +146,7 @@ export class Sim {
     const sp = level.spawn;
     this.s = {
       t: 0, mode: 'body', result: null, why: '', rng: (opts.seed ?? 7) >>> 0, fireCd: 0,
-      rounds: level.rounds ?? 3, shots: 0, kills: 0, score: 0, best: 0, perfects: 0,
+      rounds: level.rounds ?? 3, shots: 0, kills: 0, score: 0, best: 0, perfects: 0, heads: 0,
       body: { p: [sp[0], sp[1], sp[2]], yaw: level.yaw || 0, pitch: 0, v: 0 },
       b: null, en: [], eb: [], nextId: 1,
       glass: this.map.glass.map(() => 0), barrels: this.map.barrels.map(() => 0), rings: this.map.rings.map(() => 0),
@@ -168,7 +174,7 @@ export class Sim {
     const q = {
       id: s.nextId++, type: e.type, p, home: p.slice(), yaw: e.yaw ?? atan2(-to[0], -to[2]), hp: T.hp, dead: 0,
       spawn: fresh ? 1.1 : 0, passive: e.passive ? 1 : 0, aim: 0, cd: (e.delay ?? 1.6 + (n % 4) * 0.7) * (e.type === 'hunter' ? this.diff.hFirst : this.diff.first), v: 0, inv: 0,
-      stun: 0, dodgeCd: 0, dodgeT: 0, left: 0, dv: [0, 0], walk: e.walk || null, wi: 0, phase: n * 1.7,
+      hat: HATS.includes(e.type) ? 1 : 0, stun: 0, dodgeCd: 0, dodgeT: 0, left: 0, dv: [0, 0], walk: e.walk || null, wi: 0, phase: n * 1.7,
     };
     if (e.ride !== undefined) q.ride = e.ride; if (more) Object.assign(q, { boss: 1 }, more); s.en.push(q); return q;
   }
@@ -354,9 +360,11 @@ export class Sim {
         }
       }
       if (e.type === 'last' && !Boss.nose(b, e)) { e.inv = 0.35; const n = norm(sub(p, e.p)); this.bounce(b, n, 1.4); b.safe = 0.3; this.emit('clash', { p: p.slice(), n }); continue; }
+      const head = this.onHead(b, e);
+      if (head && e.hat) { e.hat = 0; e.inv = 0.22; e.stun = 0.7; b.mom = min(1, b.mom + CFG.HAT_MOM); this.emit('hat', { id: e.id, p: headOf(e), d: b.d.slice() }); continue; }
       e.hp--; if (e.boss) b.safe = 0.3; // the armour right behind a crystal bounces you off instead of breaking you
       if (e.hp > 0) { e.inv = 0.22; e.stun = 0.7; b.mom = min(1, b.mom + 0.2); this.emit('crack', { id: e.id, p: p.slice(), d: b.d.slice() }); if (e.boss) Boss.cracked(this, e); }
-      else this.kill(e, 'bullet', b.d);
+      else this.kill(e, 'bullet', b.d, head);
     }
     for (const o of m.solids) {
       const h = sphereBox(o, p, CFG.BULLET_R); if (!h) continue;
@@ -372,6 +380,10 @@ export class Sim {
       } else { this.endFlight('wall', h.n); return false; }
     }
     return true;
+  }
+  onHead(b, e) { // does the line you fly go through his head?
+    if (BALL[e.type] !== undefined || e.type === 'shard') return false;
+    const r = sub(headOf(e), b.p), k = dot(r, b.d); return k > 0 && dot(r, r) - k * k <= CFG.HEAD_R ** 2;
   }
   exact(b, e) { // is this bullet on your nose? Both the line you fly and the way you face have to match
     const r = sub(e.p, b.p), k = dot(r, b.d);
@@ -422,15 +434,16 @@ export class Sim {
     if (solid && s.b) { tw.off = 1.2; this.emit('twin', { p }); } // it breaks where you did not, and comes back a moment later
   }
   hitBox(o, p, r) { return sphereBox(o, p, r); }
-  kill(e, by, d) {
+  kill(e, by, d, head = false) {
     const s = this.s; e.dead = 1; s.kills++;
     let chain = 1;
-    if (s.b) { chain = ++s.b.kills; s.b.mom = min(1, s.b.mom + (by === 'blast' ? 0.2 : CFG.KILL_MOM)); }
+    if (s.b) { chain = ++s.b.kills; s.b.mom = min(1, s.b.mom + (by === 'blast' ? 0.2 : head ? CFG.HEAD_MOM : CFG.KILL_MOM)); }
+    if (head) s.heads++;
     if (!s.result) s.best = max(s.best, chain); this.points(100 * chain);
     if (e.type === 'bomber') s.bombs.push({ p: [e.p[0], e.p[1] + 0.9, e.p[2]], t: 0.05 });
     if (e.type === 'splitter' && by !== 'blast') for (const k of [-1, 1]) { const l = hypot(d[0], d[2]) || 1, q = [e.p[0] - (d[2] / l) * k * 0.9, e.p[1], e.p[2] + (d[0] / l) * k * 0.9]; this.slide(q, 0.3); const h = this.addEnemy({ type: 'shard', p: q }); h.inv = 0.4; h.stun = 0.5; }
     Boss.fell(this, e);
-    this.emit('kill', { id: e.id, kind: e.type, p: e.p.slice(), yaw: e.yaw, d: d.slice(), by, chain, left: s.en.filter((x) => !x.dead).length });
+    this.emit('kill', { id: e.id, kind: e.type, p: e.p.slice(), yaw: e.yaw, d: d.slice(), by, chain, head, left: s.en.filter((x) => !x.dead).length });
   }
   smash(id, p, d) { this.s.glass[id] = 1; this.emit('glass', { id, p: p.slice(), d: d.slice() }); }
 
