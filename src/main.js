@@ -72,6 +72,7 @@ const level = () => (G.i === 0 ? ENDLESS : LEVELS[G.i - 1]);
 const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; if (id) $(id).querySelector('button.big,button:not(:disabled)')?.focus({ preventScroll: true }); };
 
 function start(i) {
+  $('full')?.remove(); // the full screen message is only for the first look at the menu
   Sound.start(); setSong(i ? LEVELS[i - 1].name : 'Endless'); G.i = i; const L = level(); G.seed = i === 0 ? (Math.random() * 1e9) | 0 : 7; G.sim = new Sim(L, { seed: G.seed }); G.log = []; G.film = null; hudKey = ''; G.round = rounder(); G.endAt = 0;
   Object.assign(G, { state: 'play', phase: null, pt: 0, stop: 0, kslow: 0, still: 0, alarm: 0, ended: null, endT: 0, act: 0, scale: 0.05, sinceLoad: 0 });
   view.load(G.sim, 'L' + i); body.classList.remove('night'); show(null); $('fail').hidden = true; $('hud').hidden = false; body.classList.add('playing'); mouse.x = mouse.y = 0; mouse.fire = false; mouse.last = null; mouse.home = false; mouse.armed = !mouse.down;
@@ -339,5 +340,6 @@ function frame(t) {
   if (G.state !== 'pause' || G.sinceLoad < 1) view.render(); overlay(); watch(raw);
 }
 for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey;
+if (/Mac/.test(navigator.platform)) $('full').firstChild.textContent = 'Ctrl + ⌘ + F'; // F11 does something else on a Mac
 title(); requestAnimationFrame(frame);
 window.__one = { G, overlay, title, view, start, playFrame, mouse, held, save, finish, DEMOS, LEVELS, ENDLESS, Sim, renderSong, nowPlaying }; // handle for the automated play tests

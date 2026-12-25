@@ -68,3 +68,6 @@ h1{display:grid;justify-items:start;width:max-content}h1 span:nth-child(1){clip-
 @media (prefers-reduced-motion:reduce){#wipe{display:none}.screen:not([hidden]) nav button,#stars i.on,#fail b,#tip.on,h1 span{animation:none!important}}
 #shards{pointer-events:none;z-index:60}
 @media (prefers-reduced-motion:reduce){button.big .cr polygon:not(.back){animation:none}}
+#full{position:absolute;top:26px;right:30px;margin:0;display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px;animation:full .5s .9s cubic-bezier(.2,.9,.3,1) backwards}@keyframes full{from{opacity:0;transform:translateY(-14px)}}
+@media (display-mode:fullscreen),(pointer:coarse){#full{display:none}}
+@media (prefers-reduced-motion:reduce){#full{animation:none}}
