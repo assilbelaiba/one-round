@@ -6,7 +6,7 @@ const NS = 'http://www.w3.org/2000/svg', el = (n, a) => { const e = document.cre
 function draw(btn) {
   const w = btn.offsetWidth, h = btn.offsetHeight; if (!w || !h) return;
   const c = btn.crystal; if (c.w === w && c.h === h) return; c.w = w; c.h = h;
-  let s = 7; for (const ch of btn.textContent) s = (s * 31 + ch.charCodeAt(0)) % 9973; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647, colors = btn.matches('#grid button:not(.one)') ? PALE : RED;
+  let s = 7; for (const ch of btn.textContent) s = (s * 31 + ch.charCodeAt(0)) % 9973; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647, colors = btn.matches('#grid button:not(.one),#acts button:not(.on)') ? PALE : RED;
   // three rows of points; the ends come to a point and the edges are uneven, like a splinter
   const cols = Math.max(3, Math.round(w / Math.min(h * 0.62, 46))), P = [0, 1, 2].map((r) => Array.from({ length: cols + 1 }, (_, i) => {
     const end = i === 0 ? 1 : i === cols ? -1 : 0, tip = h * (0.14 + rnd() * 0.12);

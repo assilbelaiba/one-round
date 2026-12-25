@@ -11,4 +11,5 @@ const css = readFileSync(at('src/style.css'), 'utf8').replace('FONT', () => 'dat
 const js = r.outputFiles[0].text.replaceAll('</script', '<\\/script');
 const html = readFileSync(at('src/index.html'), 'utf8').replace('/*CSS*/', () => css).replace('/*JS*/', () => js);
 mkdirSync(at('dist'), { recursive: true }); writeFileSync(at('dist/index.html'), html);
+mkdirSync(at('demo'), { recursive: true }); writeFileSync(at('demo/index.html'), html.replace('<title>One Round</title>', '<title>One Round Demo</title>').replace('</head>', '<script>window.ONE_ROUND_DEMO = true</script>\n</head>')); // the same game with every level open; kept out of dist because dist goes online
 console.log('dist/index.html', (html.length / 1024).toFixed(0) + ' KB');

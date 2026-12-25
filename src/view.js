@@ -1,10 +1,11 @@
 // Turns the state of the rules (sim.js) into a picture, and moves the camera.
 import * as THREE from 'three';
-import { buildWorld, inkFlat, makeEnv } from './world.js';
+import { buildWorld, inkFlat, makeEnv, mood } from './world.js';
 import { Figure, redMat, bulletMesh, pistol } from './actors.js';
 import { FX } from './fx.js';
 import { Post } from './post.js';
-import { CFG, dirOf, yawOf } from './sim.js';
+import { CFG, BALL, ghostly, dirOf, yawOf } from './sim.js';
+import { track, GAP, shut } from './boss.js';
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]), damp = (k, dt) => 1 - Math.exp(-k * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -15,10 +16,10 @@ export class View {
     r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = true;
     const s = (this.scene = new THREE.Scene()); s.background = new THREE.Color(0xe9ebee); s.fog = new THREE.Fog(0xe9ebee, 26, 92);
     this.cam = new THREE.PerspectiveCamera(78, 1, 0.03, 160); this.cam.rotation.order = 'YXZ'; s.add(this.cam);
-    s.add(new THREE.HemisphereLight(0xffffff, 0xe4e6ea, 2.45));
+    this.sky = new THREE.HemisphereLight(0xffffff, 0xe4e6ea, 2.45); s.add(this.sky); this.torch = new THREE.PointLight(0xffffff, 0, 17, 1.3); s.add(this.torch);
     const sun = (this.sun = new THREE.DirectionalLight(0xfffaf4, 1.0)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035; sun.shadow.radius = 3; s.add(sun, sun.target);
     makeEnv(r); this.fx = new FX(s); this.post = new Post(r); this.figs = new Map(); this.world = null;
-    this.bullet = bulletMesh(); s.add(this.bullet); this.body = new Figure('body', inkFlat); s.add(this.body.g);
+    this.bullet = bulletMesh(); s.add(this.bullet); this.twin = bulletMesh(); this.twin.visible = false; this.twin.userData.spin.material = new THREE.MeshBasicMaterial({ color: 0xffffff }); s.add(this.twin); this.body = new Figure('body', inkFlat); s.add(this.body.g);
     this.hand = new THREE.Group(); const gun = (this.gun = pistol()), arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 0.42, 6).toNonIndexed(), inkFlat); arm.geometry.computeVertexNormals();
     arm.rotation.x = 1.25; arm.position.set(0.02, -0.15, 0.21); const fist = new THREE.Mesh(new THREE.IcosahedronGeometry(0.052, 0), inkFlat); fist.position.set(0, -0.062, 0.03); this.hand.add(gun, arm, fist); this.cam.add(this.hand);
     this.hand.traverse((o) => { o.castShadow = false; });
@@ -30,7 +31,20 @@ export class View {
   }
   setQuality(scale, low) { if (scale === this.scale && low === this.low) return; this.scale = scale; this.low = low; this.post.samples(low ? 0 : 4); const n = low ? 1024 : 2048; if (this.sun.shadow.mapSize.x !== n) { this.sun.shadow.mapSize.set(n, n); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } this.resize(this.w, this.h); }
 
+  lights(k, L = {}) { // k = 0: a white room, 1: a black one, lit by you and by what you break
+    this.gloom = k; this.night = k > 0.5; const c = this.scene.background.setRGB(1, 1, 1).set(0xe9ebee).lerp(new THREE.Color(0x020203), k), f = this.scene.fog; f.color.copy(c); const mix = (a, b) => a + (b - a) * k;
+    f.near = L.fog ? 5 : mix(26, 14); f.far = L.fog ? 25 : mix(92, 70); this.sky.intensity = mix(2.45, 0.012); this.sun.intensity = mix(1, 0); this.torch.intensity = mix(0, 3.2); this.torch.distance = 8; mood.half.value = L.mirror ? 1 : 0;
+  }
+  flare(p, k = 1) { // a wave of light: it runs through the dark and shows every wall and everyone it passes
+    if (!this.level?.dark) return; const i = (this.fi = ((this.fi || 0) + 1) % 4); this.flares[i] = { p: p.slice(), r: 0.5, k }; mood.waves.value[i].set(...p, 0.5); mood.power.value[i] = k;
+  }
+  darkness(sim, dt, real, flying) { // the lights die when you leave the gun and come back when you return to it
+    if (!sim.level.dark) return; const want = flying ? 1 : 0; let k = this.gloom; if (k !== want) { k = want > k ? Math.min(1, k + real / 0.35) : Math.max(0, k - real / 0.3); this.lights(k, sim.level); if (want && k < 0.9 && Math.sin(this.time * 70) > 0.3) this.lights(k * 0.35, sim.level), (this.gloom = k); }
+    this.flares.forEach((f, i) => { if (!f) return; const from = f.r; f.r += 26 * dt; f.k *= Math.exp(-0.95 * dt); if (f.r > 62) { this.flares[i] = null; mood.power.value[i] = 0; return; } mood.waves.value[i].w = f.r; mood.power.value[i] = f.k; for (const e of sim.s.en) { const d = Math.hypot(e.p[0] - f.p[0], e.p[1] + 1 - f.p[1], e.p[2] - f.p[2]); if (d >= from - 0.5 && d < f.r) e.seen = 1; } });
+    const b = sim.s.b; for (const e of sim.s.en) { e.seen = Math.max(flying ? 0 : 1, (e.seen || 0) * Math.exp(-0.85 * dt), b && Math.hypot(e.p[0] - b.p[0], e.p[1] + 1 - b.p[1], e.p[2] - b.p[2]) < 6 ? 1 : 0); }
+  }
   load(sim, key) {
+    this.level = sim.level; this.flares = [null, null, null, null]; mood.power.value.fill(0); this.lights(0, sim.level);
     if (this.world) { this.scene.remove(this.world.group); this.world.dispose(); }
     for (const f of this.figs.values()) this.scene.remove(f.g); this.figs.clear(); this.fx.clear();
     this.world = buildWorld(sim.map, key); this.scene.add(this.world.group);
@@ -40,18 +54,18 @@ export class View {
     const b = sim.s.body; Object.assign(this.q, { yaw: b.yaw, pitch: b.pitch, roll: 0, fov: 78, shake: 0, kick: 0, ret: 1, blend: null }); this.hurt = 0; this.flash = 0; this.dark = 0; this.broken = false; this.last = null; this.orbit = null; this.inv = 0; this.sting = 0; this.rip = null; this.pos.set(b.p[0], b.p[1] + CFG.EYE, b.p[2]);
     this.syncFigures(sim, 0);
   }
-  fig(e) { let f = this.figs.get(e.id); if (!f) { f = new Figure(e.type, redMat()); this.figs.set(e.id, f); this.scene.add(f.g); } return f; }
+  fig(e) { e.solid = 1; e.soft = 0; let f = this.figs.get(e.id); if (!f) { f = new Figure(e.type, redMat()); this.figs.set(e.id, f); this.scene.add(f.g); } return f; }
 
   handle(ev, sim) { // things that happened in the rules since the last frame
-    const fx = this.fx, q = this.q;
+    const fx = this.fx, q = this.q; if (this.level?.dark) { const k = { fire: 0.9, kill: 1, graze: 0.7, parry: 0.6, perfect: 1, crack: 0.8, eshot: 0.22, eimpact: 0.12 }[ev.type]; if (k && ev.p) this.flare(ev.p, k); }
     switch (ev.type) {
       case 'fire': fx.wave(ev.p, 0.7, 0.12, 0x0b0b0d); fx.trail.cut(); fx.heat.cut(); this.ripple(ev.p, 0.7); q.kick = 1; q.shake += 0.25; break;
       case 'hurt': fx.burst(fx.ink, ev.p, ev.d, 18, 5, 0.06); fx.wave(ev.p, 1.2, 0.2, 0xff2010); fx.glow(ev.p, 60); this.sting = 1; q.shake += 1.1; break;
       case 'kill': {
         const f = this.figs.get(ev.id); if (f) { const at = ev.by === 'bullet' && sim.s.b ? sim.s.b.p : [ev.p[0] - ev.d[0], ev.p[1] + 0.8, ev.p[2] - ev.d[2]]; f.g.visible = true; fx.figure(f, ev.d, at, ev.by === 'blast' ? 1.5 : 1); if (f.dark.length) fx.figure(f, ev.d, at, 0.8, fx.ink, f.dark); this.scene.remove(f.g); this.figs.delete(ev.id); }
-        const mid = [ev.p[0], ev.p[1] + (ev.kind === 'drone' ? 0 : 1), ev.p[2]]; fx.wave(mid, 1.9 + ev.chain * 0.12, 0.24, 0xff2010); if (ev.by !== 'blast') fx.cut(mid, ev.d, 5 + Math.min(4, ev.chain * 0.5), ev.by === 'return'); fx.glow(mid, 48 + 8 * Math.min(8, ev.chain)); this.ripple(mid, 1); q.fov -= 7; q.shake += 0.42 + Math.min(0.3, ev.chain * 0.04); if (sim.level.endless ? ev.chain % 5 === 0 : !ev.left) this.inv = 1; this.killAt = mid; break;
+        const mid = [ev.p[0], ev.p[1] + (BALL[ev.kind] !== undefined ? 0 : ev.kind === 'shard' ? 0.5 : 1), ev.p[2]]; fx.wave(mid, 1.9 + ev.chain * 0.12, 0.24, 0xff2010); if (ev.by !== 'blast') fx.cut(mid, ev.d, 5 + Math.min(4, ev.chain * 0.5), ev.by === 'return'); fx.glow(mid, 48 + 8 * Math.min(8, ev.chain)); this.ripple(mid, 1); q.fov -= 7; q.shake += 0.42 + Math.min(0.3, ev.chain * 0.04); if (sim.level.endless ? ev.chain % 5 === 0 : !ev.left) this.inv = 1; this.killAt = mid; break;
       }
-      case 'crack': { const f = this.figs.get(ev.id); if (f) { for (const p of f.plates) p.visible = true; fx.figure(f, ev.d, ev.p, 1, fx.ink, f.plates); } fx.wave(ev.p, 1.1, 0.18, 0x0b0b0d); this.flash = 0.2; q.shake += 0.4; break; }
+      case 'crack': { const f = this.figs.get(ev.id); if (f) { for (const p of f.plates || []) p.visible = true; fx.figure(f, ev.d, ev.p, 1, fx.ink, f.plates); } fx.wave(ev.p, 1.1, 0.18, 0x0b0b0d); this.flash = 0.2; q.shake += 0.4; break; }
       case 'blocked': fx.burst(fx.ink, ev.p, ev.n, 16, 5, 0.07); fx.wave(ev.p, 0.9, 0.16, 0x0b0b0d, ev.n); q.shake += 0.5; break;
       case 'glass': fx.pane(sim.map.glass[ev.id], ev.p, ev.d); q.shake += 0.12; break;
       case 'graze': fx.burst(fx.white, ev.p, ev.n, 9, 3.5, 0.05); fx.wave(ev.p, 0.4, 0.12, 0x222226, ev.n); q.shake += 0.16; break;
@@ -61,7 +75,25 @@ export class View {
       case 'boom': fx.boom(ev.p); fx.glow(ev.p, 200); this.ripple(ev.p, 1.6); q.shake += 1.1 / (1 + this.cam.position.distanceTo(V(ev.p)) * 0.08); break;
       case 'ring': this.ripple(ev.p, 0.6); q.fov += 14; fx.wave(ev.p, 2.4, 0.3, 0x0b0b0d); break;
       case 'portal': fx.trail.cut(); fx.heat.cut(); q.yaw = wrap(q.yaw + ev.turn); this.jump = true; this.flash = 0.35; break;
-      case 'won': for (const e of ev.bullets) { fx.burst(fx.ink, e.p, e.d, 12, 4, 0.06, 0); fx.burst(fx.red, e.p, e.d, 10, 5, 0.05, 0); fx.wave(e.p, 0.9, 0.2, 0xff2010); } break; // their last bullets break with them
+      case 'switch': fx.burst(fx.ink, ev.p, [0, 0.3, 0], 26, 5, 0.12, 0); fx.wave(ev.p, 2.2, 0.35, 0x0b0b0d); this.ripple(ev.p, 1); q.fov += 7; break;
+      case 'door': q.shake += 0.5; fx.wave(ev.p, 3, 0.5, 0x0b0b0d, [0, 0, 1]); break;
+      case 'trip': this.sting = 0.9; q.shake += 0.6; fx.wave(ev.p, 1.4, 0.25, 0xff2010); fx.glow(ev.p, 50); break;
+      case 'snuff': fx.burst(fx.white, ev.p, [0, 0.5, 0], 24, 5, 0.06, 0); fx.burst(fx.red, ev.p, [0, 0.4, 0], 14, 6, 0.05, 0); fx.wave(ev.p, 1.8, 0.3, 0x0b0b0d); this.flash = 0.25; q.fov -= 5; break;
+      case 'relight': fx.wave(ev.p, 1.8, 0.35, 0xff2010); fx.glow(ev.p, 50); fx.burst(fx.red, ev.p, [0, 0.4, 0], 12, 5, 0.05, 0); break;
+      case 'warded': fx.wave(ev.p, 0.8, 0.16, 0x0b0b0d); fx.burst(fx.white, ev.p, [0, 0.3, 0], 6, 4, 0.04); q.shake += 0.2; break;
+      case 'mirror': fx.burst(fx.white, ev.p, ev.n, 14, 5, 0.05); fx.wave(ev.p, 1.5, 0.25, 0x8d97a3, ev.n); this.ripple(ev.p, 0.6); q.fov += 5; break;
+      case 'twin': fx.burst(fx.ink, ev.p, [0, 0.4, 0], 16, 4, 0.05); fx.wave(ev.p, 0.9, 0.2, 0x0b0b0d); break;
+      case 'clash': fx.burst(fx.white, ev.p, ev.n, 22, 7, 0.05); fx.burst(fx.red, ev.p, ev.n, 14, 6, 0.05); fx.wave(ev.p, 1.8, 0.25, 0x0b0b0d); this.flash = 0.3; this.ripple(ev.p, 1); q.shake += 0.7; break;
+      case 'rage': fx.wave(ev.p, 2, 0.4, 0xff2010); fx.glow(ev.p, 60); break;
+      case 'wind': if (ev.k === 'beam') fx.wave(ev.p, 1.6, 0.35, 0xff2010); break;
+      case 'slam': fx.burst(fx.white, ev.p, [0, 0.8, 0], 40, 6, 0.12, 0); fx.burst(fx.ink, ev.p, [0, 0.6, 0], 24, 6, 0.1, 0); fx.wave([ev.p[0], 0.06, ev.p[2]], 5, 0.4, 0x0b0b0d, [0, 1, 0]); this.ripple(ev.p, 1.3); q.shake += 0.9; break;
+      case 'kick': fx.wave(ev.p, ev.r, 0.3, 0xff2010); fx.wave(ev.p, ev.r * 0.75, 0.24, 0x0b0b0d); fx.burst(fx.white, ev.p, [0, 0.3, 0], 30, 8, 0.1, 0); fx.glow(ev.p, 120); q.shake += 0.7; break;
+      case 'blast': fx.boom(ev.p); fx.glow(ev.p, 260); fx.cut(ev.p, [0, 0, 1], 16); this.ripple(ev.p, 1.6); q.shake += 1.2; break;
+      case 'phase': if (ev.n === 5) this.world.fall(fx); fx.wave(ev.p, 6, 0.7, 0xff2010); fx.wave(ev.p, 3, 0.4, 0x0b0b0d); fx.glow(ev.p, 200); this.ripple(ev.p, 2); this.inv = 1.2; q.shake += 1.1; q.fov += 10; break;
+      case 'beam': fx.wave(ev.p, 2.4, 0.3, 0xff2010); fx.glow(ev.p, 90); q.shake += 0.4; break;
+      case 'limb': for (let i = 0; i < 5; i++) fx.burst(fx.ink, [ev.p[0], ev.p[1] - i * 0.6, ev.p[2]], [0, 0.3, 0], 26, 5, 0.3, 0); fx.burst(fx.red, ev.p, [0, 0.3, 0], 60, 6, 0.16, 0); fx.wave(ev.p, 3.4, 0.45, 0x0b0b0d); this.ripple(ev.p, 1.5); q.shake += 0.9; break;
+      case 'open': case 'roar': case 'reload': fx.wave(ev.p, 5, 0.6, 0xff2010); fx.wave(ev.p, 3, 0.4, 0x0b0b0d); fx.glow(ev.p, 160); this.ripple(ev.p, 1.8); q.shake += 0.9; if (ev.type === 'open') this.inv = 1; break;
+      case 'won': if (sim.level.boss) { this.world.fall(fx); this.inv = 1.6; q.shake += 1.4; } for (const e of ev.bullets) { fx.burst(fx.ink, e.p, e.d, 12, 4, 0.06, 0); fx.burst(fx.red, e.p, e.d, 10, 5, 0.05, 0); fx.wave(e.p, 0.9, 0.2, 0xff2010); } break; // their last bullets break with them
       case 'spent': fx.burst(fx.ink, ev.p, ev.n || [0, 0.5, 0], 22, 5, 0.06); if (ev.n) { fx.burst(fx.white, ev.p, ev.n, 26, 5, 0.09); fx.wave(ev.p, 0.8, 0.2, 0x0b0b0d, ev.n); } q.shake += 0.7; break;
       case 'eshot': { // muzzle flash: a blade of light towards the target, a red glow and a ring
         const to = ev.you && sim.s.b ? sim.s.b.p : [sim.s.body.p[0], sim.s.body.p[1] + 1.2, sim.s.body.p[2]], d = V(to).sub(V(ev.p)).normalize(); fx.cut(ev.p, [d.x, d.y, d.z], ev.you ? 1.8 : 1.3); fx.wave(ev.p, ev.you ? 0.9 : 0.65, 0.2, 0xff2010); fx.glow(ev.p, ev.you ? 40 : 26); fx.burst(fx.ink, ev.p, [d.x, d.y, d.z], 5, 5, 0.04, ev.p[1] - 1.4); break;
@@ -78,9 +110,14 @@ export class View {
   syncFigures(sim, dt) {
     const s = sim.s, lines = [], chest = [s.body.p[0], s.body.p[1] + 1.2, s.body.p[2]];
     for (const e of s.en) {
-      if (e.dead) continue; const f = this.fig(e); f.g.position.set(...e.p); f.g.rotation.y = e.yaw; e.lean = e.dv[0] > 0 ? -1 : 1; f.pose(e, s.t);
-      f.g.scale.setScalar(e.spawn > 0 ? Math.max(0.01, 1 - (e.spawn / 1.1) ** 3) : 1);
-      if (e.aim > 0.05 && f.gun && !s.result) { f.g.updateMatrixWorld(true); const p = new THREE.Vector3(0, 0.03, -0.2).applyMatrix4(f.gun.matrixWorld); const to = e.type === 'hunter' ? s.b?.p : chest; if (to) lines.push([[p.x, p.y, p.z], to, e.aim]); }
+      if (e.dead) continue; const f = this.fig(e); f.g.position.set(...e.p); f.g.rotation.y = e.yaw; const S = s.boss;
+      if (e.type === 'ghost') e.solid = ghostly(e, s.t);
+      if (e.type === 'segment') { const q = track(S.d - e.i * GAP + 0.5); f.g.lookAt(...q); e.soft = e.id === S.tail && S.safe <= 0; } else if (e.type === 'head') { f.g.lookAt(e.p[0] - S.f[0], e.p[1] - S.f[1], e.p[2] - S.f[2]); e.soft = !!S.p; }
+      else if (e.type === 'last') f.g.lookAt(e.p[0] + e.d[0], e.p[1] + e.d[1], e.p[2] + e.d[2]); else if (e.type === 'rival') e.dizzy = S.daze > 0, f.g.lookAt(e.p[0] + e.d[0], e.p[1] + e.d[1], e.p[2] + e.d[2]); else if (e.type === 'core' && S) e.shut = shut(s, e), f.g.rotation.y = S.kind === 'giant' ? S.yaw : 0;
+      if (e.type === 'warden') for (const w of s.en) if (w.ward === e.id && !w.dead) lines.push([[e.p[0], e.p[1] + 2.1, e.p[2]], [w.p[0], w.p[1] + 1.2, w.p[2]], 0.35 + 0.25 * Math.sin(s.t * 6 + w.id)]); e.lean = e.dv[0] > 0 ? -1 : 1; f.pose(e, s.t);
+      if (sim.level.dark) { const v = Math.min(1, (e.seen ?? 1) * 1.6); f.g.visible = v > 0.04; f.mat.transparent = v < 1; f.mat.opacity = v; if (v < 1) f.mat.emissiveIntensity = Math.max(f.mat.emissiveIntensity, 0.5); }
+      if (BALL[e.type] === undefined || e.type === 'drone') f.g.scale.setScalar(e.type === 'shard' ? 0.55 : e.spawn > 0 ? Math.max(0.01, 1 - (e.spawn / 1.1) ** 3) : 1);
+      if (e.aim > 0.05 && f.gun && !s.result) { f.g.updateMatrixWorld(true); const p = new THREE.Vector3(0, 0.03, -0.2).applyMatrix4(f.gun.matrixWorld); const to = e.type === 'sniper' ? (e.lock ? [p.x + (e.lock[0] - p.x) * 3, p.y + (e.lock[1] - p.y) * 3, p.z + (e.lock[2] - p.z) * 3] : null) : e.type === 'hunter' ? s.b?.p : chest; if (to) lines.push([[p.x, p.y, p.z], to, e.type === 'sniper' ? (e.aim > 0.78 ? 3.2 : 0.8) : e.aim]); }
     }
     this.fx.lasers(lines); this.world.sync(sim);
   }
@@ -88,7 +125,7 @@ export class View {
   // mode: 'play' follows the player, 'film' is the looser camera of replays and the menu
   update(sim, dt, real, { film = false, fast = 0, slow = 0, phase = null, phaseT = 0, win = null } = {}) {
     const s = sim.s, q = this.q, c = this.cam, b = s.b; this.time += real;
-    this.syncFigures(sim, dt);
+    this.darkness(sim, dt, real, (!!b || phase === 'impact') && s.result !== 'won'); this.syncFigures(sim, dt);
     let want, yaw, pitch, fov = 78, roll = 0, k = 1;
     const eye = V(s.body.p); eye.y += CFG.EYE;
     this.bullet.visible = !!b; const flying = !!b || phase === 'impact';
@@ -115,6 +152,8 @@ export class View {
     c.position.copy(this.pos); c.rotation.set(pitch + Math.sin(t * 61) * sh, yaw + Math.sin(t * 53 + 1) * sh, q.roll + Math.sin(t * 47 + 2) * sh * 0.8); if (Math.abs(c.fov - q.fov) > 0.02) { c.fov = q.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld();
     this.hand.visible = !film && !s.result && phase === null && !b; q.ret = this.hand.visible ? q.ret + (0 - q.ret) * damp(9, real) : 1;
     this.hand.position.set(0.17, -0.17 - q.ret * 0.3 + Math.sin(this.time * 1.3) * 0.003, -0.4 + q.kick * 0.09); this.hand.rotation.set(q.kick * 0.5 - q.ret * 1.1, 0.05, 0);
+    const tw = s.tw; this.twin.visible = !!(b && tw && !(tw.off > 0)); if (this.twin.visible) { this.twin.position.set(...tw.p); this.twin.rotation.set(0, 0, 0); this.twin.lookAt(tw.p[0] - tw.d[0], tw.p[1] - tw.d[1], tw.p[2] - tw.d[2]); } this.fx.ghosts(this.twin.visible ? tw.p : null, s.en.find((e) => (e.type === 'rival' || e.type === 'last') && !e.dead)?.p, c);
+    if (this.gloom > 0) this.torch.position.copy(b ? this.bullet.position : c.position).y += 0.5;
     this.fx.update(dt, sim, c, real); this.fx.trail.update(c, b ? V(b.p) : null, 1); this.fx.heat.update(c, b ? V(b.p) : null, 0.5 + fast);
     this.flash *= Math.exp(-11 * real); this.hurt += ((s.result === 'lost' && s.why !== 'empty' ? 0.55 : 0) - this.hurt) * damp(3, real);
     const u = this.post.u; u.speed.value += ((phase === 'return' ? 1.5 : flying ? 0.12 + fast * 0.88 : 0) * (this.calm ? 0.4 : 1) - u.speed.value) * damp(10, real); u.slow.value += (slow - u.slow.value) * damp(6, real);

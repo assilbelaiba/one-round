@@ -1,6 +1,7 @@
 // The conductor: reads the mouse, decides how fast time runs, steps the rules, then asks for picture and sound.
-import { Sim, dirOf } from './sim.js';
-import { LEVELS, ENDLESS } from './levels.js';
+import { Sim, BALL, dirOf } from './sim.js';
+import { health, warnings, LASTGUN, lastSpeed } from './boss.js';
+import { LEVELS, ACTS, ENDLESS } from './levels.js';
 import { View } from './view.js';
 import { Sound, play, music, setSong, nowPlaying, renderSong } from './audio.js';
 import { crystallise, shatter } from './crystal.js';
@@ -10,17 +11,22 @@ import DEMOS from './demos.json';
 
 const $ = (id) => document.getElementById(id), body = document.body;
 const WORDS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
-const ONFOOT = { shot: 'You waited too long to fire.', melee: 'He got to you before you fired.', blast: 'You were standing too close.' };
-const WHY = { shot: 'They shot the body you left behind.', melee: 'He reached the body you left behind.', blast: 'You blew up your own body.', empty: 'No rounds left.' };
+const ONFOOT = { shot: 'You waited too long to fire.', melee: 'He got to you before you fired.', blast: 'You were standing too close.', rival: 'He does not wait for you. Fire sooner.', fuse: 'The spark was faster than you.', ring: 'The ring closed on you.', last: 'The last round found you.' };
+const WHY = { shot: 'They shot the body you left behind.', melee: 'He reached the body you left behind.', blast: 'You blew up your own body.', empty: 'No rounds left.', rival: 'The other bullet hit the body you left behind.', fuse: 'The spark reached the body you left behind.', ring: 'The ring closed on the body you left behind.', last: 'The last round hit the body you left behind.' };
 
 // --- Saved progress (falls back to memory when the browser blocks storage)
-const KEY = 'one-round', save = { sens: 1, vol: 0.8, mus: 0.8, tips: true, seen: {}, gfx: 'auto', inv: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, best: {}, name: '', player: '', endless: { score: 0, wave: 0, chain: 0 } };
+const DEMO = !!window.ONE_ROUND_DEMO; // the demo page opens every level and keeps its own progress
+const KEY = DEMO ? 'one-round-demo' : 'one-round', save = { sens: 1, vol: 0.8, mus: 0.8, tips: true, seen: {}, gfx: 'auto', inv: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, best: {}, last: 0, name: '', player: '', endless: { score: 0, wave: 0, chain: 0 } };
 try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); for (const k in save) if (typeof s[k] === typeof save[k] && s[k] !== null) save[k] = s[k]; } catch { /* nothing saved */ }
 // older saves numbered the levels; names survive when levels are added
 for (const [i, n] of ['Leave the barrel', 'Around', 'What you left behind', 'Office hours', 'Manners', 'Upstairs', 'Timing', 'Handle with care', 'Say it twice', 'They learn', 'Elsewhere', 'One round'].entries()) if (save.best[i + 1]) { save.best[n] ??= save.best[i + 1]; delete save.best[i + 1]; }
 const best = (i) => save.best[LEVELS[i - 1]?.name], starsFor = (shots) => Math.max(1, 4 - shots); // 1 round = 3 stars, 2 = 2, 3 or more = 1
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
-const unlocked = () => { let n = 0; while (best(n + 1)) n++; return Math.min(LEVELS.length, n + 1); };
+const isOpen = (i) => DEMO || ACTS.some((a) => a.at === i) || !!best(i) || !!best(i - 1); // the first level of every act is open, the rest one by one
+const actOf = (i) => ACTS.findLastIndex((a) => a.at <= i), lastOf = (k) => (ACTS[k + 1]?.at || LEVELS.length + 1) - 1;
+const nextUp = () => { // what Continue opens: the next uncleared level after the last one you cleared, or the first one left anywhere
+  for (let k = 1; k <= LEVELS.length; k++) { const i = ((save.last + k - 1) % LEVELS.length) + 1; if (!best(i) && isOpen(i)) return i; } return 1;
+};
 
 let view;
 try { view = new View($('gl')); } catch { $('err').hidden = false; $('err').textContent = 'This game needs WebGL, and your browser has it switched off.'; throw new Error('no webgl'); }
@@ -66,17 +72,17 @@ const level = () => (G.i === 0 ? ENDLESS : LEVELS[G.i - 1]);
 const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; if (id) $(id).querySelector('button.big,button:not(:disabled)')?.focus({ preventScroll: true }); };
 
 function start(i) {
-  Sound.start(); setSong(i ? LEVELS[i - 1].name : 'Endless'); G.i = i; const L = level(); G.seed = i === 0 ? (Math.random() * 1e9) | 0 : 7; G.sim = new Sim(L, { seed: G.seed }); G.log = []; G.film = null; G.round = rounder(); G.endAt = 0;
+  Sound.start(); setSong(i ? LEVELS[i - 1].name : 'Endless'); G.i = i; const L = level(); G.seed = i === 0 ? (Math.random() * 1e9) | 0 : 7; G.sim = new Sim(L, { seed: G.seed }); G.log = []; G.film = null; hudKey = ''; G.round = rounder(); G.endAt = 0;
   Object.assign(G, { state: 'play', phase: null, pt: 0, stop: 0, kslow: 0, still: 0, alarm: 0, ended: null, endT: 0, act: 0, scale: 0.05, sinceLoad: 0 });
-  view.load(G.sim, 'L' + i); show(null); $('fail').hidden = true; $('hud').hidden = false; body.classList.add('playing'); mouse.x = mouse.y = 0; mouse.fire = false; mouse.last = null; mouse.home = false; mouse.armed = !mouse.down;
-  Tips.reset([L.hint, ...(i === 1 ? ['Click fires you. From then on, you are the bullet.'] : []), ...GENERAL]); if (!G.again) wipe();
-  const t = $('intro'); t.replaceChildren(Object.assign(document.createElement('b'), { textContent: L.name }), Object.assign(document.createElement('span'), { textContent: L.line })); if (!G.again) { t.classList.add('on'); clearTimeout(G.tI); G.tI = setTimeout(() => t.classList.remove('on'), 2600); } G.again = false;
+  view.load(G.sim, 'L' + i); body.classList.remove('night'); show(null); $('fail').hidden = true; $('hud').hidden = false; body.classList.add('playing'); mouse.x = mouse.y = 0; mouse.fire = false; mouse.last = null; mouse.home = false; mouse.armed = !mouse.down;
+  Tips.reset([L.hint, ...(L.tips || []), ...(BOSS_TIPS[L.boss] || []), ...(i === 1 ? ['Click fires you. From then on, you are the bullet.'] : []), ...GENERAL]); if (!G.again) wipe();
+  const t = $('intro'); t.replaceChildren(...(L.boss ? [Object.assign(document.createElement('i'), { textContent: 'Boss' })] : []), Object.assign(document.createElement('b'), { textContent: L.name }), Object.assign(document.createElement('span'), { textContent: L.line })); if (!G.again) { t.classList.add('on'); clearTimeout(G.tI); G.tI = setTimeout(() => t.classList.remove('on'), 2600); } G.again = false;
   $('word').className = ''; hud(); lock();
 }
 function retry() { G.again = true; start(G.i); }
 function pause() { if (G.state !== 'play') return; G.state = 'pause'; body.classList.remove('playing'); if (locked) document.exitPointerLock(); Sound.quiet(); $('keys').textContent = keys('Hold left click or {W} for full speed. R restarts.'); $('intro').classList.remove('on'); show('pause'); }
 function resume() { G.state = 'play'; show(null); body.classList.add('playing'); mouse.x = mouse.y = 0; mouse.last = null; mouse.home = false; mouse.fire = false; mouse.armed = !mouse.down; lock(); }
-function title() { G.state = 'title'; setSong('menu'); Sound.frame(1, false, false); body.classList.remove('playing'); $('hud').hidden = true; $('fail').hidden = true; $('intro').classList.remove('on'); label('play', unlocked() > 1 && !best(LEVELS.length) ? 'Continue' : 'Play'); $('total').textContent = `${LEVELS.reduce((a, _, i) => a + (best(i + 1) ? starsFor(best(i + 1).shots) : 0), 0)} of ${LEVELS.length * 3}`; show('title'); demo(); }
+function title() { G.state = 'title'; body.classList.remove('night'); setSong('menu'); Sound.frame(1, false, false); body.classList.remove('playing'); $('hud').hidden = true; $('fail').hidden = true; $('intro').classList.remove('on'); label('play', LEVELS.some((_, i) => best(i + 1)) && !LEVELS.every((_, i) => best(i + 1)) ? 'Continue' : 'Play'); $('total').textContent = `${LEVELS.reduce((a, _, i) => a + (best(i + 1) ? starsFor(best(i + 1).shots) : 0), 0)} of ${LEVELS.length * 3}`; show('title'); demo(); }
 const wipe = () => { const w = $('wipe'); w.className = ''; void w.offsetWidth; w.className = 'go'; };
 let wordAt = 0;
 function word(t, red) { // printed twice, each copy showing one half, so the word can be cut in two
@@ -89,11 +95,11 @@ function finish() { // the level is over and won, or an endless run ended
     const b = save.endless, rec = s.score > b.score; head = rec ? 'New best' : 'Over'; line = (G.onFoot && ONFOOT[s.why]) || WHY[s.why]; b.score = Math.max(b.score, s.score); b.wave = Math.max(b.wave, s.wave); b.chain = Math.max(b.chain, s.best);
     rows.push(['Score', s.score.toLocaleString('en')], ['Best score', b.score.toLocaleString('en')], ['Wave', s.wave], ['Longest flight', s.best + (s.best === 1 ? ' kill' : ' kills')]); if (s.perfects) rows.push(['Perfect returns', s.perfects]);
   } else {
-    const id = LEVELS[G.i - 1].name, o = save.best[id] || { shots: 99, t: 999 }, one = s.shots === 1; save.best[id] = { shots: Math.min(o.shots, s.shots), t: Math.min(o.t, +s.wonAt.toFixed(2)) };
-    head = one ? 'One round' : 'Clear'; line = one ? 'One shot. Everyone down.' : s.shots === 2 ? 'Two rounds, two stars. One round earns the third.' : `${s.shots} rounds, one star. Use fewer rounds for more stars.`;
+    const id = LEVELS[G.i - 1].name, o = save.best[id] || { shots: 99, t: 999 }, one = s.shots === 1; save.best[id] = { shots: Math.min(o.shots, s.shots), t: Math.min(o.t, +s.wonAt.toFixed(2)) }; save.last = G.i;
+    head = one ? 'One round' : 'Clear'; line = one ? (LEVELS[G.i - 1].boss ? 'One shot. One boss down.' : 'One shot. Everyone down.') : s.shots === 2 ? 'Two rounds, two stars. One round earns the third.' : `${s.shots} rounds, one star. Use fewer rounds for more stars.`;
     rows.push(['Rounds used', s.shots], ['World time', s.wonAt.toFixed(2) + ' s'], ['Best time', save.best[id].t.toFixed(2) + ' s']);
     if (s.perfects) rows.push(['Perfect returns', s.perfects]);
-    if (G.i === LEVELS.length) line = 'That was the last room. ' + line;
+    if (G.i === LEVELS.length) line = 'That was the last room. ' + line; else if (G.i === lastOf(actOf(G.i))) line += ` Next act: ${ACTS[actOf(G.i) + 1].name}.`;
   }
   $('stars').hidden = endless; if (!endless) { const n = starsFor(s.shots); $('stars').setAttribute('aria-label', `${n} of 3 stars`); $('stars').replaceChildren(...[0, 1, 2].map((k) => { const e = document.createElement('i'); e.className = k < n ? 'on' : ''; e.style.setProperty('--d', 0.25 + k * 0.28 + 's'); if (k < n) setTimeout(() => { if (G.state === 'result') play('star', { n: k }); }, 330 + k * 280); return e; })); }
   store(); $('r-title').textContent = head; $('r-line').textContent = line; $('r-stats').replaceChildren(...rows.map(([a, b]) => { const d = document.createElement('div'); d.append(Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b })); return d; }));
@@ -129,8 +135,8 @@ class Film {
 }
 let demoAt = 0;
 function demo() {
-  const ks = Object.keys(DEMOS).map(Number); if (!ks.length) { G.film = new Film(LEVELS[0], 7, [], 'L1', 0.5); return; }
-  const k = ks[[2, 8, 7, 3, 4, 11, 9, 5, 12, 10, 6, 1, 0].filter((x) => x < ks.length)[demoAt++ % ks.length]], log = [];
+  const ks = [3, 18, 9, 7, 22, 8, 15, 26, 4, 19, 5, 30, 12, 21, 10, 23, 13, 27].filter((k) => DEMOS[k]); if (!ks.length) { G.film = new Film(LEVELS[0], 7, [], 'L1', 0.5); return; }
+  const k = ks[demoAt++ % ks.length], log = [];
   DEMOS[k].forEach(([y, p], i) => { const n = i ? 5 : 1; for (let j = 0; j < n; j++) log.push({ dt: 1 / 60, dyaw: j ? 0 : y, dpitch: j ? 0 : p, fire: !i }); });
   G.film = new Film(LEVELS[k - 1], 7, log, 'L' + k, 0.5); G.film.next = demo;
 }
@@ -162,9 +168,10 @@ function playFrame(real, forced) { // forced: inputs from a test bot instead of 
 }
 function event(ev) {
   view.handle(ev, G.sim); const s = G.sim.s; if (ev.type !== 'ceiling') play(ev.type, ev);
-  if (ev.type === 'kill') { G.stop = Math.max(G.stop, 0.085 + Math.min(0.05, ev.chain * 0.008)); G.kslow = 0.3; pop(); if ($('word').className === 'perfect' && performance.now() - wordAt < 900) { /* let PERFECT finish */ } else if (G.i === 0) word(ev.chain > 12 ? ev.chain : WORDS[ev.chain - 1], ev.chain >= 5); else if (ev.left) word(WORDS[s.kills - 1] || s.kills); }
+  if (ev.type === 'kill') { G.stop = Math.max(G.stop, 0.085 + Math.min(0.05, ev.chain * 0.008)); G.kslow = 0.3; pop(); if (performance.now() - (G.title || 0) < 900 || ($('word').className === 'perfect' && performance.now() - wordAt < 900)) { /* let PERFECT, or the name of a phase, finish */ } else if (G.i === 0) word(ev.chain > 12 ? ev.chain : WORDS[ev.chain - 1], ev.chain >= 5); else if (ev.left) word(WORDS[s.kills - 1] || s.kills); }
+  if (ev.type === 'phase') { G.stop = 0.2; G.kslow = 0.9; G.title = performance.now(); word(ev.name, true); $('b-name').dataset.n = ev.n; }
   if (ev.type === 'perfect') { G.stop = 0.17; G.kslow = 0.6; pop(true); word('Perfect', 'perfect'); }
-  if (ev.type === 'fire') $('intro').classList.remove('on');
+  if (ev.type === 'fire') { $('intro').classList.remove('on'); if (level().dark) play('lights'); }
   if (ev.type === 'crack' || ev.type === 'blocked') G.stop = 0.07; if (ev.type === 'parry') { G.stop = 0.07; pop(); } if (ev.type === 'hurt') { G.stop = 0.09; bite = { t: performance.now(), loss: ev.loss }; }
   Tips.event(ev, s);
   if (ev.type === 'wave' && ev.wave > 1) word('Wave ' + ev.wave, true);
@@ -176,35 +183,43 @@ function event(ev) {
 // --- Heads-up display
 const over = $('over'), g2 = over.getContext('2d'); let hudKey = '', popT = 0, greenT = -9999, bite = { t: -9999, loss: 0 }; const pop = (green) => { popT = performance.now(); if (green) greenT = popT; };
 function hud() {
-  const s = G.sim.s, key = [G.i, G.ended, !!s.b, s.shots, s.rounds, s.en.length, s.kills, s.score, s.wave].join(); if (key === hudKey && G.sinceLoad > 0.1) return; hudKey = key;
+  const s = G.sim.s, key = [G.i, G.ended, !!s.b, s.shots, s.rounds, s.en.length, s.kills, s.score, s.wave, s.en.reduce((a, e) => a + (e.dead ? 0 : e.hp), 0)].join(); if (key === hudKey && G.sinceLoad > 0.1) return; hudKey = key;
   const max = Math.max(level().rounds, s.rounds), pip = (n, m) => Array.from({ length: m }, (_, i) => { const e = document.createElement('i'); if (i >= n) e.className = 'x'; return e; });
   $('rounds').replaceChildren(...pip(s.rounds, max));
   $('pips').hidden = G.i === 0; if (G.i === 0) { $('ticks').replaceChildren(); $('score').replaceChildren(s.score.toLocaleString('en'), Object.assign(document.createElement('small'), { textContent: 'Wave ' + s.wave })); }
-  else { const now = starsFor(Math.max(1, s.shots + (s.b || G.ended ? 0 : 1))); $('pips').replaceChildren(...[0, 1, 2].map((k) => { const e = document.createElement('i'); if (k < now) e.className = 'on'; return e; })); const live = s.en.filter((e) => !e.dead).length; $('ticks').replaceChildren(...pip(live, s.en.length)); $('score').textContent = ''; }
+  else { const now = starsFor(Math.max(1, s.shots + (s.b || G.ended ? 0 : 1))); $('pips').replaceChildren(...[0, 1, 2].map((k) => { const e = document.createElement('i'); if (k < now) e.className = 'on'; return e; })); const live = s.en.filter((e) => !e.dead).length; $('ticks').replaceChildren(...(s.boss ? [] : pip(live, s.en.length))); $('score').textContent = ''; }
+  $('boss').hidden = !s.boss; if (s.boss) { const [n, of] = health(s); $('b-name').textContent = level().name + (s.boss.phase ? ' ' + s.boss.phase + '/5' : ''); $('b-bar').style.setProperty('--n', of); $('b-bar').firstChild.style.width = (100 * n) / of + '%'; }
+}
+function darkSide() { // are you looking at the black half of the mirror level? Then the sights turn white
+  if (!level().mirror) return false; const c = view.cam.position, m = view.cam.matrixWorld.elements, d = [-m[8], -m[9], -m[10]], o = [c.x, c.y, c.z]; return c.x + d[0] * G.sim.ray(o, d, 60) < 0;
 }
 function overlay() {
+  body.classList.toggle('night', !!view.night);
   const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight; g2.setTransform(dpr, 0, 0, dpr, 0, 0); g2.clearRect(0, 0, W, H); if (G.state !== 'play' || G.ended) return;
-  const s = G.sim.s, b = s.b, cx = W / 2, cy = H / 2, ink = '#0c0c0e', red = '#f41d0c', green = '#00a63e'; g2.lineCap = 'butt';
+  const s = G.sim.s, b = s.b, cx = W / 2, cy = H / 2, night = view.night || darkSide(), ink = night ? '#f3f4f5' : '#0c0c0e', red = '#f41d0c', green = '#00a63e'; g2.lineCap = 'butt';
   const at = (p) => { const q = view.project(p); return { x: cx + q.x * cx, y: cy - q.y * cy, back: q.back }; };
   // where everyone is: a small mark over their head, or an arrow on a circle when they are out of view
-  for (const e of s.en) {
-    if (e.dead) continue; const q = at([e.p[0], e.p[1] + (e.type === 'drone' ? 0.9 : 2.05), e.p[2]]), off = q.back || q.x < 20 || q.x > W - 20 || q.y < 20 || q.y > H - 20; g2.fillStyle = red;
-    if (!off) { g2.globalAlpha = 0.75; g2.beginPath(); g2.moveTo(q.x - 4, q.y - 5); g2.lineTo(q.x + 4, q.y - 5); g2.lineTo(q.x, q.y + 1); g2.fill(); }
+  const marks = []; for (const e of s.en) { if (e.dead) continue; const no = G.sim.immune(e); if (no === 'part') continue; if (level().fog && s.b && Math.hypot(e.p[0] - s.b.p[0], e.p[1] - s.b.p[1], e.p[2] - s.b.p[2]) > 22) continue; if (view.night && !(e.seen > 0.12)) continue; marks.push([[e.p[0], e.p[1] + (BALL[e.type] !== undefined ? 0.9 : e.type === 'shard' ? 1.25 : e.type === 'warden' ? 2.4 : 2.05), e.p[2]], red, no === 'ward']); }
+  s.sw.forEach((v, i) => { if (!v) { const p = level().switches[i].p; marks.push([[p[0], p[1] + 1.2, p[2]], ink]); } }); // black: something to open, not someone to kill
+  for (const [p, color, safe] of marks) {
+    const q = at(p), off = q.back || q.x < 20 || q.x > W - 20 || q.y < 20 || q.y > H - 20; g2.fillStyle = g2.strokeStyle = color;
+    if (!off) { g2.globalAlpha = 0.75; if (safe) { g2.lineWidth = 2.5; g2.beginPath(); g2.arc(q.x, q.y - 3, 5, 0, 7); g2.stroke(); } else { g2.beginPath(); g2.moveTo(q.x - 4, q.y - 5); g2.lineTo(q.x + 4, q.y - 5); g2.lineTo(q.x, q.y + 1); g2.fill(); } }
+    else if (safe) { /* protected: no arrow, there is nothing to do there yet */ }
     else if (!G.phase) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.2; g2.globalAlpha = 0.85; g2.save(); g2.translate(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g2.rotate(a); g2.beginPath(); g2.moveTo(11, 0); g2.lineTo(-2, 6); g2.lineTo(-2, -6); g2.fill(); g2.restore(); }
   }
   g2.globalAlpha = 1; if (G.phase) return;
   const ms = performance.now(), ring = (r, a0, a1, w, c) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); g2.arc(cx, cy, r, a0, a1); g2.stroke(); }, line = (c, w, ...p) => { g2.strokeStyle = c; g2.lineWidth = w; g2.beginPath(); p.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y))); g2.stroke(); };
   const bump = Math.max(0, 1 - (ms - popT) / 260), bp = s.body.p, chest = [bp[0], bp[1] + 1.1, bp[2]];
-  g2.fillStyle = ink; g2.beginPath(); g2.arc(cx, cy, 2.8, 0, 7); g2.fill(); g2.strokeStyle = 'rgba(255,255,255,.85)'; g2.lineWidth = 1.2; g2.stroke();
+  g2.fillStyle = ink; g2.beginPath(); g2.arc(cx, cy, 2.8, 0, 7); g2.fill(); g2.strokeStyle = night ? 'rgba(12,12,14,.85)' : 'rgba(255,255,255,.85)'; g2.lineWidth = 1.2; g2.stroke();
   if (!b) for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2 + Math.PI / 4; line(ink, 2.5, [cx + Math.cos(a) * 9, cy + Math.sin(a) * 9], [cx + Math.cos(a) * 16, cy + Math.sin(a) * 16]); }
   else {
-    const low = b.mom < 0.28, m = Math.max(0, b.mom), blink = low && (ms / 120) % 2 < 1, R = 28 + bump * 9; ring(R, 0, 7, 6, 'rgba(12,12,14,.13)'); ring(R, -Math.PI / 2, -Math.PI / 2 + m * Math.PI * 2, 6 + bump * 5, ms - greenT < 700 ? green : bump > 0.35 || low ? (low && !blink ? '#ff7a6d' : red) : ink);
+    const low = b.mom < 0.28, m = Math.max(0, b.mom), blink = low && (ms / 120) % 2 < 1, R = 28 + bump * 9; ring(R, 0, 7, 6, night ? 'rgba(255,255,255,.2)' : 'rgba(12,12,14,.13)'); ring(R, -Math.PI / 2, -Math.PI / 2 + m * Math.PI * 2, 6 + bump * 5, ms - greenT < 700 ? green : bump > 0.35 || low ? (low && !blink ? '#ff7a6d' : red) : ink);
     const ago = (ms - bite.t) / 1000; // the piece a hit just took: it stays red for a moment, then falls away
     if (ago < 1) { const a0 = -Math.PI / 2 + m * Math.PI * 2; g2.globalAlpha = 1 - ago * ago; ring(R + ago * 10, a0, a0 + Math.min(1 - m, bite.loss) * Math.PI * 2, 10, red); g2.font = '900 20px Archivo, Arial, sans-serif'; g2.fillStyle = red; g2.textAlign = 'right'; g2.textBaseline = 'middle'; g2.fillText('−' + Math.round(bite.loss * 100) + '%', cx - R - 14, cy + 1 + ago * 12); g2.globalAlpha = 1; }
     if (b.kills > 1) { g2.font = `900 ${20 + bump * 12}px Archivo, Arial, sans-serif`; g2.fillStyle = red; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText('×' + b.kills, cx + R + 12, cy + 1); }
     // where this heading ends: a curve means you will skip off the wall, a cross means you will break on it
     const hit = G.sim.impact(b.p, b.d, 11);
-    if (hit && hit.t > 0.5) { const q = at(hit.p); if (!q.back) { const z = Math.min(20, 9 + 34 / (hit.t + 1.5)); g2.lineCap = 'round'; for (const [c, w] of [['rgba(255,255,255,.9)', 8], [hit.steep ? red : ink, 4.5]]) { if (hit.steep) { line(c, w, [q.x - z, q.y - z], [q.x + z, q.y + z]); line(c, w, [q.x - z, q.y + z], [q.x + z, q.y - z]); } else line(c, w, [q.x - z, q.y - z * 0.6], [q.x, q.y + z * 0.45], [q.x + z, q.y - z * 0.6]); } g2.lineCap = 'butt'; } }
+    if (hit && hit.t > 0.5) { const q = at(hit.p); if (!q.back) { const z = Math.min(20, 9 + 34 / (hit.t + 1.5)); g2.lineCap = 'round'; for (const [c, w] of [[night ? 'rgba(12,12,14,.9)' : 'rgba(255,255,255,.9)', 8], [hit.steep ? red : ink, 4.5]]) { if (hit.steep) { line(c, w, [q.x - z, q.y - z], [q.x + z, q.y + z]); line(c, w, [q.x - z, q.y + z], [q.x + z, q.y - z]); } else line(c, w, [q.x - z, q.y - z * 0.6], [q.x, q.y + z * 0.45], [q.x + z, q.y - z * 0.6]); } g2.lineCap = 'butt'; } }
     else { const h = at([b.p[0] + b.d[0] * 14, b.p[1] + b.d[1] * 14, b.p[2] + b.d[2] * 14]); if (!h.back && Math.hypot(h.x - cx, h.y - cy) > 16) { g2.strokeStyle = ink; g2.lineWidth = 2.5; g2.strokeRect(h.x - 5, h.y - 5, 10, 10); } }
   }
   // every bullet that is a threat gets a red ! at the place it is coming from
@@ -223,7 +238,17 @@ function overlay() {
     }
     bang(q, (e.you ? 1.25 : 0.95) * (1 + 0.16 * Math.sin(ms / 55)) * (1 + Math.max(0, 0.7 - t) * 0.6));
   }
-  if (b) for (const e of s.en) if (e.type === 'runner' && !e.dead) { const l = Math.hypot(e.p[0] - bp[0], e.p[2] - bp[2]); if (l < 7) soon = Math.min(soon, l / 3.1); }
+  if (b && s.boss && !s.result) for (const w of warnings(s)) if (w.on <= 1 && Math.hypot(w.p[0] - b.p[0], w.p[2] - b.p[2]) < (w.k === 'beam' ? 60 : 16)) { // the boss winds up: a ! on the arm, the foot or the eyes
+    let q = at(w.p); if (q.back || q.x < 46 || q.x > W - 46 || q.y < 46 || q.y > H - 46) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.34; q = { x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, a }; } bang(q, 1.1 + 0.5 * w.on);
+  }
+  if (b) for (const e of s.en) if ((e.type === 'runner' || e.type === 'shard' || e.type === 'bomber') && !e.dead) { const l = Math.hypot(e.p[0] - bp[0], e.p[2] - bp[2]); if (l < 7) soon = Math.min(soon, l / 3.1); }
+  if (b) s.fuse.forEach((v, i) => { if (v >= 0) soon = Math.min(soon, (G.sim.map.fuses[i].len - v) / G.sim.sparkSpeed(i)); }); // the spark counts down too
+  if (b) s.fuse.forEach((v, i) => { // and gets a ! that grows as it nears your body
+    if (v < 0) return; const left = (G.sim.map.fuses[i].len - v) / G.sim.sparkSpeed(i); let q = at(G.sim.sparkAt(i)); if (q.back || q.x < 46 || q.x > W - 46 || q.y < 46 || q.y > H - 46) { let a = Math.atan2(q.y - cy, q.x - cx); if (q.back) a += Math.PI; const R = Math.min(W, H) * 0.34; q = { x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R, a }; } else q.y -= 26; bang(q, 0.75 + 0.75 * Math.max(0, 1 - left / 3.5));
+  });
+  if (b && s.boss?.phase === 3) soon = Math.min(soon, (s.boss.r - 1.3) / LASTGUN.close); // the ring closing on your body
+  if (b && s.boss?.phase === 5) { const e = s.en.find((q) => q.type === 'last' && !q.dead); if (e) soon = Math.min(soon, Math.hypot(e.p[0] - bp[0], e.p[1] - chest[1], e.p[2] - bp[2]) / lastSpeed(e)); }
+  if (b && s.boss?.mode === 'strike') { const e = s.en.find((q) => q.type === 'rival' && !q.dead); if (e) soon = Math.min(soon, Math.hypot(e.p[0] - bp[0], e.p[1] - chest[1], e.p[2] - bp[2]) / 15); }
   if (loud && !G.alarm) play('alarm'); G.alarm = loud;
   if (b && soon < 99) {
     let q = at(chest); const mrg = 70; if (q.back || q.x < mrg || q.x > W - mrg || q.y < mrg || q.y > H - mrg) { let dx = q.x - cx, dy = q.y - cy; if (q.back) { dx = -dx; dy = Math.abs(dy) + H * 0.4; } const k = Math.min((cx - mrg) / Math.abs(dx || 1), (cy - mrg) / Math.abs(dy || 1)); q = { x: cx + dx * k, y: cy + dy * k }; }
@@ -238,6 +263,12 @@ function bang(q, z) { // the red ! itself, with an arrow when the bullet is outs
 // --- Tips bar: the level's hint first, then general tips while you aim; during a flight it only speaks up when something matters
 const keys = (t) => t.replaceAll('{W}', wKey);
 const GENERAL = ['Red cross on a wall: you would break there. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
+const BOSS_TIPS = {
+  giant: ['His arms swing at you when you fly close. No shoulder, no arm.', 'He stomps when you fly low, and a red ring runs over the floor. Fly above it. No knees, no stomp.', 'Once he is hurt, his eyes burn. Get behind him or behind a pillar.', 'His left hand shoots your body. His right hand shoots you.', 'After six crystals his heart opens. It moves every time you hit it: chest, back, head.'],
+  snake: ['Only the glowing tail can be hurt. The next piece becomes the new tail.', 'Its armour shuts for a moment after every five pieces.', 'When only the head is left, it goes for your body.'],
+  rival: ['Whoever faces the other one wins. Come at him from the side or from behind.', 'When he turns red and dives, he is going for your body. Cut him off.', 'Nose to nose, you both bounce off. He is dizzy for a second after that: turn fast and hit him.'],
+  gun: ['You have one bullet. If it stops, it is over. Every new phase gives back half your momentum.', 'When the drum gets a !, get away from it: the kick throws you off.', 'It shoots at you and at your body. Come back for the heavy shots, or they end the run.', 'The black rings refill your momentum too. Use them between two attacks.'],
+};
 const Tips = {
   list: [], i: 0, t: 0, lock: 0,
   reset(l) { this.list = l; this.i = 0; this.t = 0; this.lock = 0; this.put(l[0]); },
@@ -254,23 +285,38 @@ const Tips = {
     G.still = scale < 0.16 && !hold ? G.still + real : 0; if (G.still > 2.5) this.say('still', 'Too slow? Hold left click to fly at full speed.', { warn: false, times: 4 });
   },
   event(ev, s) {
-    if (ev.type === 'spent') { this.lock = 0; if (ev.why === 'wall') this.say('steep', 'Too steep. Meet a wall at a shallow angle and you skip off it.', { times: 6, secs: 4 }); else this.say('spent', 'Out of momentum. Every kill gives some back.', { times: 4, secs: 4 }); }
+    if (ev.type === 'spent') { this.lock = 0; if (ev.why === 'well') return void this.say('well', 'You fell in. Let a black sun bend your path, but steer past its middle.', { times: 5, secs: 4 }); if (ev.why === 'wall') this.say('steep', 'Too steep. Meet a wall at a shallow angle and you skip off it.', { times: 6, secs: 4 }); else this.say('spent', 'Out of momentum. Every kill gives some back.', { times: 4, secs: 4 }); }
     if (ev.type === 'graze') this.say('graze', 'Nice. Shallow angles skip off walls and cost little momentum.', { warn: false, times: 1 });
     if (ev.type === 'blocked') this.say('blocked', 'The shield covers his front. Loop round and come from behind.');
     if (ev.type === 'crack') this.say('crack', 'Armour gone. Turn round and hit him again.');
     if (ev.type === 'dodge') this.say('dodge', 'He jumps when you fly straight at him. Curve in at the last moment.');
-    if (ev.type === 'hurt') this.lock = 0; if (ev.type === 'hurt') this.say('hurt', 'That hit cost you momentum: watch the circle. Face the red ! to break the bullet instead.', { times: 4 });
+    if (ev.type === 'hurt') this.lock = 0; if (ev.type === 'hurt' && ev.by) this.say(ev.by, { swat: 'His arm caught you. When it turns red, change direction or height.', stomp: 'That was his stomp. Fly above the red ring.', beam: G.sim.level.boss === 'gun' ? 'The red sight burns your momentum. Hide below the gun.' : 'His eyes burn your momentum. Get behind him or behind a pillar.', kick: 'The kick threw you off. Leave the drum when it gets a !.', blast: 'It fired with you inside. When the barrel glows, get out.' }[ev.by], { times: 5 }); else if (ev.type === 'hurt') this.say('hurt', 'That hit cost you momentum: watch the circle. Face the red ! to break the bullet instead.', { times: 4 });
+    if (ev.type === 'warded' && ev.ward) this.say('warded', G.sim.level.boss ? 'Nothing can touch that body while his bullet is flying.' : 'He is on a leash, so he cannot die. Kill the one with the halo first.', { times: 5 });
+    if (ev.type === 'warded' && !ev.ward) this.say('armoured', G.sim.level.boss === 'gun' ? 'That chamber is shut. Hit the ones that glow.' : 'That part is armoured. Only the glowing tail is soft.', { times: 4 });
+    if (ev.type === 'switch') this.say('switch', 'A door just opened.', { warn: false, times: 3 });
+    if (ev.type === 'trip') this.say('trip', 'You broke a red beam. It cost momentum, and they all shoot sooner.', { times: 4 });
+    if (ev.type === 'snuff') this.say('snuff', 'Caught it. It lights again in a second, and faster.', { warn: false, times: 3 });
+    if (ev.type === 'mirror') this.say('mirror', 'Chrome never breaks you, at any angle.', { warn: false, times: 2 });
+    if (ev.type === 'clash') this.say('clash', 'Nobody wins nose to nose, but now he is dizzy. Turn round and hit him.', { times: 4 });
+    if (ev.type === 'phase') { this.lock = 0; return this.say('phase' + ev.n, ['', '', 'It reloaded. Only the glowing chambers are open, and they swap every second.', 'Six shells are closing in on your body. Break them all before they get there.', 'Fly up the barrel and hit the heart. Get out when it glows. The heart moves after every hit.', 'The last round is coming for your body. Hit it on the nose, five times.'][ev.n], { times: 9, secs: 4.5 }); }
+    if (G.sim.level.boss === 'gun' && (ev.type === 'open' || ev.type === 'reload')) return;
+    if (ev.type === 'open') this.say('open', 'His heart is open. Three hits.', { times: 5, secs: 4 });
+    if (ev.type === 'reload') this.say('reload', 'It reloaded. Six more, turning the other way.', { times: 5, secs: 4 });
     if (ev.type === 'perfect') { this.lock = 0; this.say('perfect', 'Perfect! Dead centre sends the bullet back at him.', { warn: false, times: 3 }); }
     if (ev.type === 'parry' && ev.you) this.say('parry', 'Bullet broken. Hit one dead centre and it flies back at him.', { warn: false, times: 1 });
   },
 };
 
 // --- Menus
-function levels() { const n = unlocked(); $('grid').replaceChildren(...LEVELS.map((L, i) => { const b = document.createElement('button'), r = best(i + 1); b.disabled = i + 1 > n; if (r?.shots === 1) b.className = 'one'; const t = r ? `Best time ${r.t.toFixed(2)} s` : i + 1 > n ? 'Locked' : 'Not cleared yet'; b.append(Object.assign(document.createElement('b'), { textContent: i + 1 }), Object.assign(document.createElement('span'), { textContent: L.name }), Object.assign(document.createElement('small'), { textContent: t })); const st = document.createElement('em'), got = r ? starsFor(r.shots) : 0; if (r) { st.setAttribute('aria-label', `${got} of 3 stars`); st.append(...[0, 1, 2].map((k) => Object.assign(document.createElement('i'), { className: k < got ? 'on' : '' }))); b.append(st); } b.onclick = () => start(i + 1); return b; })); crystallise($('grid')); show('levels'); }
+function levels(k) {
+  if (typeof k !== 'number') k = actOf(G.state === 'title' ? nextUp() : G.i || 1); const stars = (i) => (best(i) ? starsFor(best(i).shots) : 0);
+  $('acts').replaceChildren(...ACTS.map((a, j) => { const b = document.createElement('button'); let got = 0; for (let i = a.at; i <= lastOf(j); i++) got += stars(i); b.className = j === k ? 'on' : ''; b.setAttribute('aria-pressed', j === k); b.append(Object.assign(document.createElement('b'), { textContent: a.name }), Object.assign(document.createElement('small'), { textContent: `${got} of ${(lastOf(j) - a.at + 1) * 3} stars` })); b.onclick = () => levels(j); return b; })); crystallise($('acts'));
+  $('grid').replaceChildren(...LEVELS.map((L, i) => { if (actOf(i + 1) !== k) return null; const b = document.createElement('button'), r = best(i + 1); b.disabled = !isOpen(i + 1); if (r?.shots === 1) b.className = 'one'; if (L.boss) b.classList.add('boss'); const t = r ? `Best time ${r.t.toFixed(2)} s` : !isOpen(i + 1) ? 'Locked' : 'Not cleared yet'; b.append(Object.assign(document.createElement('b'), { textContent: i + 1 }), Object.assign(document.createElement('span'), { textContent: L.name }), Object.assign(document.createElement('small'), { textContent: (L.boss ? 'Boss. ' : '') + t })); const st = document.createElement('em'), got = r ? starsFor(r.shots) : 0; if (r) { st.setAttribute('aria-label', `${got} of 3 stars`); st.append(...[0, 1, 2].map((k) => Object.assign(document.createElement('i'), { className: k < got ? 'on' : '' }))); b.append(st); } b.onclick = () => start(i + 1); return b; }).filter(Boolean)); crystallise($('grid')); show('levels');
+}
 const label = (id, t) => { for (const n of [...$(id).childNodes]) if (n.nodeType === 3) n.remove(); $(id).append(t); }; // keeps the crystal behind the text
 const back = () => show(G.state === 'pause' ? 'pause' : G.state === 'result' ? 'result' : 'title');
 $('to-board').hidden = !Board.online; $('to-board').onclick = $('p-see').onclick = board;
-$('play').onclick = () => start(unlocked()); $('to-levels').onclick = levels; $('to-endless').onclick = () => start(0); $('to-how').onclick = () => show('how'); $('to-settings').onclick = $('p-settings').onclick = () => show('settings');
+$('play').onclick = () => start(nextUp()); $('to-levels').onclick = () => levels(); $('to-endless').onclick = () => start(0); $('to-how').onclick = () => show('how'); $('to-settings').onclick = $('p-settings').onclick = () => show('settings');
 for (const b of document.querySelectorAll('[data-back]')) b.onclick = back;
 $('resume').onclick = resume; $('restart').onclick = $('again').onclick = retry; $('quit').onclick = $('r-quit').onclick = title;
 $('next').onclick = () => start(G.i === 0 ? 0 : G.i === LEVELS.length ? 0 : G.i + 1);

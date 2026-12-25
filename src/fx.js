@@ -83,15 +83,19 @@ export class FX {
     this.lamp = new THREE.PointLight(0xff1a08, 0, 15, 1.5); scene.add(this.lamp); // red light that washes over the white room on a kill
     this.tr = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 1, 5).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, depthWrite: false }), 40); this.hot = new THREE.Color(1.6, 0.05, 0.02); this.lime = new THREE.Color(0.0, 0.62, 0.14); for (let i = 0; i < 40; i++) this.tr.setColorAt(i, this.hot);
     this.sl = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshStandardMaterial({ color: 0x101012, roughness: 0.3, metalness: 0.6 }), 40);
-    this.ls = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 4).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.05, 0.02), transparent: true, opacity: 0.55, depthWrite: false }), 24);
+    this.ls = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 4).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.05, 0.02), transparent: true, opacity: 0.55, depthWrite: false, fog: false }), 24);
     for (const m of [this.tr, this.sl, this.ls]) { m.frustumCulled = false; m.count = 0; scene.add(m); } this.sl.castShadow = true;
     this.waves = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 56), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide })); m.visible = false; m.userData = { t: 1, d: 1, r: 1 }; scene.add(m); return m; }); this.wi = 0;
     this.balls = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.visible = false; m.userData = { t: 1 }; scene.add(m); return m; }); this.bi = 0;
   }
+  ghosts(twin, rival, cam) { // the paths of your reflection and of the other bullet
+    this.pair ||= [new Trail(this.scene, 90, 0xffffff, 0.06), new Trail(this.scene, 90, 0xf41d0c, 0.12)];
+    [twin, rival].forEach((p, i) => { const t = this.pair[i]; if (p) t.push(new THREE.Vector3(...p)); else if (t.pts.length) t.pts.pop(); t.update(cam, p ? new THREE.Vector3(...p) : null, 1, i ? 0.85 : 0.5); });
+  }
   // the cut: a blade of light along the bullet's path through the target
   cut(p, d, len = 5.5, green = false) { const m = this.cuts[this.ci++ % 8]; m.position.set(...p); P.set(p[0] + d[0], p[1] + d[1], p[2] + d[2]); m.lookAt(P); m.userData = { t: 0, len, green }; m.visible = true; }
   glow(p, k = 90, green = false) { this.lamp.color.set(green ? 0x00d050 : 0xff1a08); this.lamp.position.set(...p); this.lamp.intensity = Math.max(this.lamp.intensity, k); }
-  clear() { this.lamp.intensity = 0; this.heat.cut(); for (const t of this.greens) { t.cut(); t.id = 0; t.fade = 0; } for (const m of this.cuts) m.visible = false; for (const s of [this.red, this.ink, this.white, this.glass]) s.clear(); this.trail.cut(); for (const m of [...this.waves, ...this.balls]) { m.visible = false; m.userData.t = 9; } }
+  clear() { this.lamp.intensity = 0; this.heat.cut(); for (const t of this.greens) { t.cut(); t.id = 0; t.fade = 0; } for (const t of this.pair || []) t.cut(); for (const m of this.cuts) m.visible = false; for (const s of [this.red, this.ink, this.white, this.glass]) s.clear(); this.trail.cut(); for (const m of [...this.waves, ...this.balls]) { m.visible = false; m.userData.t = 9; } }
   wave(p, r, d, color, n) { const m = this.waves[this.wi++ % this.waves.length]; m.position.set(...p); m.material.color.set(color); m.userData = { t: 0, d, r }; m.visible = true; if (n) { P.set(p[0] + n[0], p[1] + n[1], p[2] + n[2]); m.lookAt(P); m.userData.fix = 1; } }
   figure(fig, d, at, power = 1, pool = this.red, list = fig.parts) { // break a figure exactly where its limbs were
     fig.g.updateMatrixWorld(true); const floor = fig.type === 'drone' ? fig.g.position.y - 0.5 : fig.g.position.y;
@@ -123,7 +127,7 @@ export class FX {
     for (const m of this.waves) { if (!m.visible) continue; const u = m.userData; u.t += dt / u.d; if (u.t >= 1) { m.visible = false; continue; } const e = 1 - (1 - u.t) ** 3; m.scale.setScalar(Math.max(0.01, u.r * e)); m.material.opacity = (1 - u.t) * 0.6; if (!u.fix) m.quaternion.copy(cam.quaternion); }
     for (const m of this.balls) { if (!m.visible) continue; m.userData.t += dt / 0.32; const t = m.userData.t; if (t >= 1) { m.visible = false; continue; } m.scale.setScalar(0.6 + 3.4 * (1 - (1 - t) ** 3)); m.material.opacity = (1 - t) * 0.95; m.material.color.setRGB(2 - t, 1.9 * (1 - t) ** 2, 1.8 * (1 - t) ** 3); }
     const eb = sim.s.eb, up = new THREE.Vector3(0, 1, 0); let n = Math.min(40, eb.length); this.tr.count = this.sl.count = n;
-    for (let i = 0; i < n; i++) { const e = eb[i]; P.set(...e.p); Q.setFromUnitVectors(up, AX.set(...e.d)); const big = e.you || e.back ? 1.7 : 1; this.tr.setColorAt(i, e.back ? this.lime : this.hot); this.sl.setMatrixAt(i, M.compose(P, Q, S.set(big, 1.7 * big, big))); this.tr.setMatrixAt(i, M.compose(P, Q, S.set(big, Math.min(e.you || e.back ? 5.5 : 4, e.age * e.sp + 0.05), big))); }
+    for (let i = 0; i < n; i++) { const e = eb[i]; P.set(...e.p); Q.setFromUnitVectors(up, AX.set(...e.d)); const big = e.slug ? 3.4 : e.you || e.back ? 1.7 : 1; this.tr.setColorAt(i, e.back ? this.lime : this.hot); this.sl.setMatrixAt(i, M.compose(P, Q, S.set(big, 1.7 * big, big))); this.tr.setMatrixAt(i, M.compose(P, Q, S.set(big, Math.min(e.bolt ? 14 : e.slug ? 2.2 : e.you || e.back ? 5.5 : 4, e.age * e.sp + 0.05), big))); }
     for (const e of eb) if (e.back && !this.greens.some((t) => t.id === e.id)) { const t = this.greens.find((x) => !x.id) || this.greens[0]; t.cut(); t.id = e.id; t.fade = 1; }
     for (const t of this.greens) { // draw the green path, and let it fade once the bullet has landed
       if (!t.id) { t.m.visible = false; continue; } const e = eb.find((x) => x.id === t.id); if (e) t.push(new THREE.Vector3(...e.p)); else if ((t.fade -= real / 0.9) <= 0) { t.id = 0; t.cut(); }

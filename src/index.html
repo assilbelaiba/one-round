@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>One Round</title>
-<meta name="description" content="One Round is a 3D first-person shooter game where the player becomes the bullet. You fire once, then steer the bullet with the mouse through red crystal enemies in stark white rooms while time slows whenever you hold still. Thirteen levels scored with up to three stars, and an endless mode. Similar in look to Superhot.">
+<meta name="description" content="One Round is a 3D first-person shooter game where the player becomes the bullet. You fire once, then steer the bullet with the mouse through red crystal enemies in stark white rooms while time slows whenever you hold still. Thirty levels in five acts with four bosses, scored with up to three stars, and an endless mode. Similar in look to Superhot.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>/*CSS*/</style>
 </head>
@@ -11,7 +11,7 @@
 <canvas id="gl"></canvas>
 <canvas id="over"></canvas>
 <div id="hud" hidden>
-  <div id="ticks"></div><div id="rounds" aria-label="Rounds left"></div><div id="score"></div><div id="pips" aria-hidden="true"></div>
+  <div id="ticks"></div><div id="boss" hidden><b id="b-name"></b><div id="b-bar"><i></i></div></div><div id="rounds" aria-label="Rounds left"></div><div id="score"></div><div id="pips" aria-hidden="true"></div>
   <div id="tip" role="status"><b aria-hidden="true">!</b><span id="tip-text"></span></div>
 </div>
 <div id="word" aria-hidden="true"></div>
@@ -39,7 +39,7 @@
     <nav><button data-back>Back</button></nav>
   </section>
   <section id="levels" class="screen solid" hidden>
-    <h2>Levels</h2><p class="lead">One round earns 3 stars. A red card is a perfect clear.</p><div id="grid"></div>
+    <h2>Levels</h2><p class="lead">One round earns 3 stars. A red card is a perfect clear.</p><div id="acts"></div><div id="grid"></div>
     <nav><button data-back>Back</button></nav>
   </section>
   <section id="board" class="screen solid" hidden>

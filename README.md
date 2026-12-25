@@ -4,7 +4,7 @@ A 3D shooter for the browser. You fire once, and from then on **you are the bull
 
 ![A perfect hit: the word PERFECT is cut in two and the enemy's bullet flies back along a green path](docs/perfect.png)
 
-13 levels with up to 3 stars each, an endless mode with an online leaderboard, a different song for every level, and no image or sound files: everything is drawn and synthesised by code.
+30 levels in five acts, four bosses, up to 3 stars per level, an endless mode with an online leaderboard, a different song for every level, and no image or sound files: everything is drawn and synthesised by code.
 
 ## Controls
 
@@ -20,6 +20,20 @@ A 3D shooter for the browser. You fire once, and from then on **you are the bull
 - **Who shoots at what:** black hoods shoot at you, everyone else at the body you left behind. A bullet keeps flying after its shooter dies.
 - **Incoming bullets:** a red `!` shows where one comes from. Face it to break it. From the side, it costs momentum.
 - **Perfect:** hit a hood's bullet dead centre, within about 1 degree, and it flies back at him.
+
+## The five acts
+
+The first level of every act is open from the start. Inside an act, each level opens the next.
+
+| Act | Levels | What is new | Boss |
+|---|---|---|---|
+| The barrel | 1–13 | Flying, shields, armour, hoods, portals | |
+| Machines | 14–18 | Doors and switches, bombers, red beams, wardens | The Colossus: a giant who swings, stomps and burns until you break the part that does it |
+| Moving parts | 19–22 | Chrome walls, enemies that split in two, trains | The Queue: a snake with one soft spot, its tail |
+| Strange physics | 23–26 | Black suns, a room that goes dark when you fire, your reflection | The Other One: another bullet that wants your body |
+| The end of the line | 27–30 | Fuses that light again, snipers in a whiteout, everything together | Back in the barrel: a gun the size of a house, five phases, one bullet |
+
+![The Colossus, a black giant with red crystals on his shoulders and knees](docs/colossus.jpg)
 
 ## Run it yourself
 
@@ -37,7 +51,8 @@ Then open http://localhost:4173. The build is one file, `dist/index.html`, which
 
 | Part | Files |
 |---|---|
-| The rules: who lives and who dies | `src/sim.js`, with exact maths in `src/maths.js` |
+| The rules: who lives and who dies | `src/sim.js`, with exact maths in `src/maths.js` and `src/vec.js` |
+| How the four bosses move, shoot and break | `src/boss.js` |
 | Rooms, walls and enemies, as plain data | `src/levels.js` |
 | Time control, input and menus | `src/main.js` |
 | The picture (three.js) | `src/view.js`, `world.js`, `actors.js`, `fx.js`, `post.js` |
