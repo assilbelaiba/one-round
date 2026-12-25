@@ -1,0 +1,7 @@
+node_modules/
+dist/
+server/*.db
+.claude/
+.playwright-mcp/
+supabase/.temp/
+.env*

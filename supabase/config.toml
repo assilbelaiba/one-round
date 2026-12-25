@@ -1,0 +1,3 @@
+# The game calls this function without a login, so Supabase must not ask for one.
+[functions.scores]
+verify_jwt = false

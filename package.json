@@ -1,0 +1,19 @@
+{
+  "name": "one-round",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D shooter where you become the bullet.",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "serve": "node tools/serve.mjs",
+    "test": "node tools/test.mjs",
+    "scores": "node server/local.mjs",
+    "solve": "node tools/solve.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "esbuild": "^0.28.1",
+    "three": "^0.186.1"
+  }
+}

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One Round</title>
+<meta name="description" content="One Round is a 3D first-person shooter game where the player becomes the bullet. You fire once, then steer the bullet with the mouse through red crystal enemies in stark white rooms while time slows whenever you hold still. Thirteen levels scored with up to three stars, and an endless mode. Similar in look to Superhot.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="over"></canvas>
+<div id="hud" hidden>
+  <div id="ticks"></div><div id="rounds" aria-label="Rounds left"></div><div id="score"></div><div id="pips" aria-hidden="true"></div>
+  <div id="tip" role="status"><b aria-hidden="true">!</b><span id="tip-text"></span></div>
+</div>
+<div id="word" aria-hidden="true"></div>
+<div id="intro" aria-hidden="true"></div>
+<div id="wipe" aria-hidden="true"></div>
+<main id="ui">
+  <section id="title" class="screen">
+    <h1 aria-label="One Round"><span aria-hidden="true">One<br>Round</span><span aria-hidden="true">One<br>Round</span></h1>
+    <p class="lead">You are the bullet. Time moves when you steer.<br><span class="tot"><i class="star on"></i><span id="total"></span></span></p>
+    <nav><button id="play" class="big">Play</button><button id="to-levels">Levels</button><button id="to-endless">Endless</button><button id="to-board" hidden>Leaderboard</button><button id="to-how">How to play</button><button id="to-settings">Settings</button></nav>
+  </section>
+  <section id="how" class="screen solid" hidden>
+    <h2>How to play</h2>
+    <ul>
+      <li><kbd>Click</kbd><span><b>Fire.</b> You become the bullet.</span></li>
+      <li><kbd>Mouse</kbd><span><b>Steer.</b> Keep it still and time crawls, so you can think.</span></li>
+      <li><kbd>Hold click</kbd><span><b>Full speed.</b> Holding <u data-w>W</u> does the same.</span></li>
+      <li><svg viewBox="0 0 60 40" aria-hidden="true"><path d="M8 8l22 22L52 8"/></svg><span><b>Shallow angle:</b> you skip off the wall.</span></li>
+      <li><svg class="r" viewBox="0 0 60 40" aria-hidden="true"><path d="M16 6l28 28M44 6L16 34"/></svg><span><b>Steep angle:</b> you break, and the round is over.</span></li>
+      <li><svg class="r" viewBox="0 0 60 40" aria-hidden="true"><circle cx="30" cy="20" r="17" class="f"/><path class="w" d="M30 10v11M30 28v.5"/></svg><span><b>A bullet is coming from there.</b> Face it to break it. From the side, it lowers your circle.</span></li>
+      <li><svg class="g" viewBox="0 0 60 40" aria-hidden="true"><circle cx="30" cy="20" r="15"/><circle cx="30" cy="20" r="4" class="f"/></svg><span><b>Perfect:</b> hit it dead centre and it flies back at the shooter.</span></li>
+      <li><svg viewBox="0 0 60 40" aria-hidden="true"><path d="M23 21h14l-3 17h-8z" fill="#f41d0c" stroke="none"/><path d="M19 23l4-20h14l4 20z" fill="#0c0c0e" stroke="none"/></svg><span><b>Black hoods shoot at you.</b> Everyone else shoots at your body.</span></li>
+      <li><em aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></em><span><b>Clear a level with one round</b> for 3 stars, two rounds for 2.</span></li>
+    </ul>
+    <nav><button data-back>Back</button></nav>
+  </section>
+  <section id="levels" class="screen solid" hidden>
+    <h2>Levels</h2><p class="lead">One round earns 3 stars. A red card is a perfect clear.</p><div id="grid"></div>
+    <nav><button data-back>Back</button></nav>
+  </section>
+  <section id="board" class="screen solid" hidden>
+    <h2>Leaderboard</h2><p class="lead">Endless mode, one best run per player.</p><p id="b-msg" role="status"></p><ol id="top"></ol>
+    <nav><button data-back>Back</button></nav>
+  </section>
+  <section id="settings" class="screen solid" hidden>
+    <h2>Settings</h2>
+    <form>
+      <label>Mouse sensitivity <input id="s-sens" type="range" min="0.3" max="2.5" step="0.05"></label>
+      <label>Volume <input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
+      <label>Music <input id="s-mus" type="range" min="0" max="1" step="0.05"></label>
+      <label>Graphics <select id="s-gfx"><option value="auto">Automatic</option><option value="high">High</option><option value="low">Low (faster)</option></select></label>
+      <label class="check"><input id="s-inv" type="checkbox"> Invert up and down</label>
+      <label class="check"><input id="s-tips" type="checkbox"> Show the tips bar</label>
+      <label class="check"><input id="s-calm" type="checkbox"> Fewer flashes and less camera shake</label>
+    </form>
+    <nav><button data-back>Back</button></nav>
+  </section>
+  <section id="pause" class="screen solid" hidden>
+    <h2>Paused</h2><p class="lead" id="keys"></p>
+    <nav><button id="resume" class="big">Resume</button><button id="restart">Restart</button><button id="p-settings">Settings</button><button id="quit">Quit to title</button></nav>
+  </section>
+  <section id="result" class="screen" hidden>
+    <div id="stars" role="img"></div><h2 id="r-title"></h2><p class="lead" id="r-line"></p><dl id="r-stats"></dl>
+    <form id="post" hidden><label for="p-name">Put this run on the leaderboard</label><div><input id="p-name" maxlength="14" placeholder="Your name" autocomplete="nickname" spellcheck="false"><button id="p-send">Post score</button><button id="p-see" type="button" hidden>Leaderboard</button></div><p id="p-msg" role="status"></p></form>
+    <nav><button id="next" class="big">Next</button><button id="again">Play again</button><button id="r-quit">Title</button></nav>
+  </section>
+</main>
+<div id="fail" hidden><b id="f-title"></b><span id="f-why"></span><i>Click or press R to try again</i></div>
+<canvas id="shards" aria-hidden="true"></canvas>
+<p id="err" hidden></p>
+<script>/*JS*/</script>
+</body>
+</html>
