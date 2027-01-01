@@ -10,6 +10,8 @@ import { track, GAP, shut } from './boss.js';
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]), damp = (k, dt) => 1 - Math.exp(-k * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+const tall = (fov, aspect) => aspect >= 1 ? fov : Math.min(125, 114.6 * Math.atan(Math.tan(fov / 114.6) / Math.sqrt(aspect))); // on an upright phone the view is narrow, so open the lens
+
 export class View {
   constructor(canvas) {
     const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance', stencil: false }));
@@ -67,9 +69,9 @@ export class View {
     } while (this.todo.length && performance.now() < end);
     this.torch.visible = was; if (!this.todo.length) { this.todo = null; this.round++; }
   }
-  get prepared() { // 0 to 1, for the loading bar
-    if (this.round === undefined) return 0; if (this.round > 1) return 1; const P = this.r.info.programs, n = this.own.length + this.extra.length;
-    return (this.round + (this.todo ? 0.6 * P.filter((p) => p.isReady()).length / P.length + 0.4 * (1 - this.todo.length / n) : 0)) / 2;
+  get prepared() { // 0 to 1, for the loading bar. need: a phone starts after the first round and does the one for dark rooms behind the menu
+    const need = this.need || 2; if (this.round === undefined) return 0; if (this.round >= need) return 1; const P = this.r.info.programs, n = this.own.length + this.extra.length;
+    return (this.round + (this.todo ? 0.6 * P.filter((p) => p.isReady()).length / P.length + 0.4 * (1 - this.todo.length / n) : 0)) / need;
   }
   load(sim, key) {
     this.level = sim.level; this.flares = [null, null, null, null]; mood.power.value.fill(0); this.lights(0, sim.level);
@@ -179,7 +181,7 @@ export class View {
     }
     q.roll += (roll - q.roll) * damp(9, real); q.fov += (fov - q.fov) * damp(phase === 'return' ? 30 : 9, real); q.shake = Math.min(1.6, q.shake) * Math.exp(-5.5 * real); q.kick *= Math.exp(-9 * real);
     const sh = q.shake * (this.calm ? 0.25 : 1) * 0.028, t = this.time;
-    c.position.copy(this.pos); c.rotation.set(pitch + Math.sin(t * 61) * sh, yaw + Math.sin(t * 53 + 1) * sh, q.roll + Math.sin(t * 47 + 2) * sh * 0.8); if (Math.abs(c.fov - q.fov) > 0.02) { c.fov = q.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld();
+    c.position.copy(this.pos); c.rotation.set(pitch + Math.sin(t * 61) * sh, yaw + Math.sin(t * 53 + 1) * sh, q.roll + Math.sin(t * 47 + 2) * sh * 0.8); const lens = tall(q.fov, c.aspect); if (Math.abs(c.fov - lens) > 0.02) { c.fov = lens; c.updateProjectionMatrix(); } c.updateMatrixWorld();
     this.hand.visible = !film && !s.result && phase === null && !b; q.ret = this.hand.visible ? q.ret + (0 - q.ret) * damp(9, real) : 1;
     this.hand.position.set(0.17, -0.17 - q.ret * 0.3 + Math.sin(this.time * 1.3) * 0.003, -0.4 + q.kick * 0.09); this.hand.rotation.set(q.kick * 0.5 - q.ret * 1.1, 0.05, 0);
     const tw = s.tw; this.twin.visible = !!(b && tw && !(tw.off > 0)); if (this.twin.visible) { this.twin.position.set(...tw.p); this.twin.rotation.set(0, 0, 0); this.twin.lookAt(tw.p[0] - tw.d[0], tw.p[1] - tw.d[1], tw.p[2] - tw.d[2]); } this.fx.ghosts(this.twin.visible ? tw.p : null, s.en.find((e) => (e.type === 'rival' || e.type === 'last') && !e.dead)?.p, c);

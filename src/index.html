@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>One Round</title>
-<meta name="description" content="One Round is a 3D first-person shooter game where the player becomes the bullet. You fire once, then steer the bullet with the mouse through red crystal enemies in stark white rooms while time slows whenever you hold still. Thirty levels in five acts with four bosses, scored with up to three stars, and an endless mode. Similar in look to Superhot.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="One Round is a 3D first-person shooter game where the player becomes the bullet. You fire once, then steer the bullet with the mouse, or with your finger on a phone, through red crystal enemies in stark white rooms while time slows whenever you hold still. Thirty levels in five acts with four bosses, scored with up to three stars, and an endless mode. Similar in look to Superhot.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" type="image/svg+xml" href="LOGO">
 <style>/*CSS*/</style>
 </head>
@@ -17,22 +17,23 @@
   <div id="ticks"></div><div id="boss" hidden><b id="b-name"></b><div id="b-bar"><i></i></div></div><div id="rounds" aria-label="Rounds left"></div><div id="score"></div><div id="pips" aria-hidden="true"></div>
   <div id="tip" role="status"><b aria-hidden="true">!</b><span id="tip-text"></span></div>
 </div>
+<div id="touch"><button id="t-pause" aria-label="Pause"><i></i></button><button id="t-wait">Wait</button><button id="t-fire">Fire</button></div>
 <div id="word" aria-hidden="true"></div>
 <div id="intro" aria-hidden="true"></div>
 <div id="wipe" aria-hidden="true"></div>
 <main id="ui">
   <section id="title" class="screen">
     <h1 aria-label="One Round"><span aria-hidden="true">One<br>Round</span><span aria-hidden="true">One<br>Round</span></h1>
-    <p class="lead">You are the bullet. Time moves when you steer.<br><span class="tot"><i class="star on"></i><span id="total"></span></span></p>
+    <p class="lead">You are the bullet. Time moves when you steer.<br><span class="tot"><i class="star on"></i><span id="total"></span></span><span id="turn">Turn your phone sideways to see more.</span></p>
     <nav><button id="play" class="big">Play</button><button id="to-levels">Levels</button><button id="to-endless">Endless</button><button id="to-board" hidden>Leaderboard</button><button id="to-how">How to play</button><button id="to-settings">Settings</button></nav>
     <p id="full"><b>F11</b><span>for full screen</span></p>
   </section>
   <section id="how" class="screen solid" hidden>
     <h2>How to play</h2>
     <ul>
-      <li><kbd>Click</kbd><span><b>Fire.</b> You become the bullet.</span></li>
-      <li><kbd>Mouse</kbd><span><b>Steer.</b> Keep it still and time crawls, so you can think.</span></li>
-      <li><kbd>Hold click</kbd><span><b>Full speed.</b> Holding <u data-w>W</u> does the same.</span></li>
+      <li><kbd class="m">Click</kbd><kbd class="t">Fire</kbd><span><b>Fire.</b> You become the bullet.</span></li>
+      <li><kbd class="m">Mouse</kbd><kbd class="t">Drag</kbd><span><b>Steer.</b> <span class="m">Keep it still</span><span class="t">Stop</span> and time crawls, so you can think.</span></li>
+      <li><kbd class="m">Hold click</kbd><kbd class="t">Speed</kbd><span><b>Full speed.</b> <span class="m">Holding <u data-w>W</u> does the same.</span><span class="t">Hold it, and drag with the same thumb or the other one.</span></span></li>
       <li><svg viewBox="0 0 60 40" aria-hidden="true"><path d="M8 8l22 22L52 8"/></svg><span><b>Shallow angle:</b> you skip off the wall.</span></li>
       <li><svg class="r" viewBox="0 0 60 40" aria-hidden="true"><path d="M16 6l28 28M44 6L16 34"/></svg><span><b>Steep angle:</b> you break, and the round is over.</span></li>
       <li><svg class="r" viewBox="0 0 60 40" aria-hidden="true"><circle cx="30" cy="20" r="17" class="f"/><path class="w" d="M30 10v11M30 28v.5"/></svg><span><b>A bullet is coming from there.</b> Face it to break it. From the side, it lowers your circle.</span></li>
@@ -53,7 +54,7 @@
   <section id="settings" class="screen solid" hidden>
     <h2>Settings</h2>
     <form>
-      <label>Mouse sensitivity <input id="s-sens" type="range" min="0.3" max="2.5" step="0.05"></label>
+      <label><span><span class="m">Mouse</span><span class="t">Steering</span> sensitivity</span> <input id="s-sens" type="range" min="0.3" max="2.5" step="0.05"></label>
       <label>Volume <input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
       <label>Music <input id="s-mus" type="range" min="0" max="1" step="0.05"></label>
       <label>Graphics <select id="s-gfx"><option value="auto">Automatic</option><option value="high">High</option><option value="low">Low (faster)</option></select></label>
@@ -73,9 +74,10 @@
     <nav><button id="next" class="big">Next</button><button id="again">Play again</button><button id="r-quit">Title</button></nav>
   </section>
 </main>
-<div id="fail" hidden><b id="f-title"></b><span id="f-why"></span><i>Click or press R to try again</i></div>
+<div id="fail" hidden><b id="f-title"></b><span id="f-why"></span><i><span class="m">Click or press R</span><span class="t">Tap</span> to try again</i></div>
 <canvas id="shards" aria-hidden="true"></canvas>
 <p id="err" hidden></p>
-<script>/*JS*/</script>
+<script>requestAnimationFrame(() => setTimeout(() => {/*JS*/
+})); // one picture first, so the loading bar is there before the heavy work starts</script>
 </body>
 </html>

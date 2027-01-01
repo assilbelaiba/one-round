@@ -17,20 +17,27 @@ const DIRS = Array.from({ length: 24 }, (_, i) => {
   const u = (i + 0.5) / 24, a = i * 2.39996, r = Math.sqrt(u);
   return [Math.cos(a) * r, Math.sin(a) * r, Math.sqrt(1 - u)];
 });
-function hit(boxes, ox, oy, oz, dx, dy, dz, far) {
+// How far a line goes before it meets one of the n boxes in N, at most far. N holds six numbers per box, measured from
+// the start of the line: its near and far side on x, y and z. Plain numbers in one list: this runs millions of times while the game loads
+const N = new Float64Array(6 * 512);
+function hit(n, dx, dy, dz, far) {
   let best = far;
-  for (const b of boxes) {
-    let t0 = 0, t1 = best, ok = true;
-    for (let i = 0; i < 3; i++) {
-      const o = (i === 0 ? ox : i === 1 ? oy : oz) - b.c[i], d = i === 0 ? dx : i === 1 ? dy : dz;
-      if (Math.abs(d) < 1e-7) { if (Math.abs(o) > b.h[i]) { ok = false; break; } continue; }
-      let a = (-b.h[i] - o) / d, c = (b.h[i] - o) / d; if (a > c) { const s = a; a = c; c = s; }
-      if (a > t0) t0 = a; if (c < t1) t1 = c;
-      if (t0 > t1) { ok = false; break; }
-    }
-    if (ok) best = t0;
+  for (let k = 0; k < n; k += 6) {
+    let t0 = 0, t1 = best, a, c, s;
+    if (dx < 1e-7 && dx > -1e-7) { if (N[k] > 0 || N[k + 1] < 0) continue; } else { a = N[k] / dx; c = N[k + 1] / dx; if (a > c) { s = a; a = c; c = s; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
+    if (dy < 1e-7 && dy > -1e-7) { if (N[k + 2] > 0 || N[k + 3] < 0) continue; } else { a = N[k + 2] / dy; c = N[k + 3] / dy; if (a > c) { s = a; a = c; c = s; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
+    if (dz < 1e-7 && dz > -1e-7) { if (N[k + 4] > 0 || N[k + 5] < 0) continue; } else { a = N[k + 4] / dz; c = N[k + 5] / dz; if (a > c) { s = a; a = c; c = s; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) continue; }
+    best = t0;
   }
   return best;
+}
+function around(boxes, o, ax, sg, far) { // fills N with the boxes this point can possibly see: close enough, and not behind its own wall
+  let n = 0;
+  for (const b of boxes) {
+    let d = 0, k = n; for (let i = 0; i < 3; i++) { const q = o[i] - b.c[i], lo = -b.h[i] - q, hi = b.h[i] - q; N[k++] = lo; N[k++] = hi; const e = lo > 0 ? lo : hi < 0 ? hi : 0; d += e * e; if (i === ax && (sg > 0 ? hi : -lo) < -1e-6) d = 1e9; }
+    if (d < far * far + 1e-6) n = k;
+  }
+  return n;
 }
 const inside = (boxes, p) => boxes.some((b) => Math.abs(p[0] - b.c[0]) < b.h[0] - 0.001 && Math.abs(p[1] - b.c[1]) < b.h[1] - 0.001 && Math.abs(p[2] - b.c[2]) < b.h[2] - 0.001);
 
@@ -46,14 +53,14 @@ function bake(map, kinds) { // one mesh for all static boxes, with the enclosure
       const cell = b.kind === 'box' ? 0.45 : 0.6;
       const nu = Math.max(1, Math.ceil((2 * b.h[u]) / cell)), nv = Math.max(1, Math.ceil((2 * b.h[v]) / cell)), start = pos.length / 3;
       const near = all.filter((o) => o !== b && Math.hypot(...o.c.map((x, i) => Math.max(0, Math.abs(x - b.c[i]) - o.h[i] - b.h[i]))) < FAR);
-      const ao = [];
+      const ao = [], rays = DIRS.map((d) => { const w = [0, 0, 0]; w[u] = d[0]; w[v] = d[1]; w[ax] = d[2] * sg; return w; });
       for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
         const p = [0, 0, 0]; p[ax] = b.c[ax] + sg * b.h[ax]; p[u] = b.c[u] - b.h[u] + (2 * b.h[u] * i) / nu; p[v] = b.c[v] - b.h[v] + (2 * b.h[v] * j) / nv;
         pos.push(...p); nor.push(...n);
         const o = p.slice(); o[ax] += sg * 0.03;
         if (inside(near, o)) { ao.push(-1); continue; }
-        let sum = 0;
-        for (const d of DIRS) { const w = [0, 0, 0]; w[u] = d[0]; w[v] = d[1]; w[ax] = d[2] * sg; sum += hit(near, o[0], o[1], o[2], w[0], w[1], w[2], FAR) / FAR; }
+        const seen = around(near, o, ax, sg, FAR); if (!seen) { ao.push(1); continue; }
+        let sum = 0; for (const w of rays) sum += hit(seen, w[0], w[1], w[2], FAR) / FAR;
         ao.push(sum / DIRS.length);
       }
       const W = nu + 1;

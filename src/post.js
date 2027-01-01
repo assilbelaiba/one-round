@@ -9,14 +9,16 @@ export class Post {
     this.r = renderer; this.cam = new THREE.Camera(); this.scene = new THREE.Scene();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.tri = new THREE.Mesh(g); this.tri.frustumCulled = false; this.scene.add(this.tri);
-    const o = { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false };
-    this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, samples: 4 });
+    // Colours brighter than white need a special kind of picture. Not every phone can draw into the small one, so take the best it has
+    const gl = renderer.getContext(), full = !!gl.getExtension('EXT_color_buffer_float'), half = full || !!gl.getExtension('EXT_color_buffer_half_float');
+    const hdr = full ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : half ? { type: THREE.HalfFloatType } : {}, o = { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RedFormat, depthBuffer: false };
+    this.main = new THREE.WebGLRenderTarget(4, 4, { ...hdr, samples: 4 });
     this.a = new THREE.WebGLRenderTarget(4, 4, o); this.b = new THREE.WebGLRenderTarget(4, 4, o);
     // On white, adding light does nothing. So the glow is a mask of "how red", used to tint what is around it.
     this.pick = quad('varying vec2 u;uniform sampler2D m;void main(){vec3 c=min(texture2D(m,u).rgb,vec3(2.));float r=max(0.,c.r-1.6*max(c.g,c.b)-.12);gl_FragColor=vec4(r,0.,0.,1.);}', { m: { value: this.main.texture } });
     this.blur = quad('varying vec2 u;uniform sampler2D m;uniform vec2 d;void main(){float s=texture2D(m,u).r*.1528;s+=(texture2D(m,u+d*1.4466).r+texture2D(m,u-d*1.4466).r)*.2572;s+=(texture2D(m,u+d*3.3775).r+texture2D(m,u-d*3.3775).r)*.1291;s+=(texture2D(m,u+d*5.3131).r+texture2D(m,u-d*5.3131).r)*.0373;gl_FragColor=vec4(s,0.,0.,1.);}', { m: { value: null }, d: { value: new THREE.Vector2() } });
     // Edge smoothing on the finished picture: it finds the edges by brightness and blends along them. Far cheaper than drawing everything several times
-    this.soft = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, depthBuffer: false });
+    this.soft = new THREE.WebGLRenderTarget(4, 4, { ...hdr, depthBuffer: false });
     this.edge = quad(`varying vec2 u;uniform sampler2D m;uniform vec2 px;float l(vec3 c){return sqrt(dot(min(c,vec3(1.)),vec3(.3,.59,.11)));}
 void main(){vec3 M=textureLod(m,u,0.).rgb;float a=l(textureLod(m,u+vec2(-1.,-1.)*px,0.).rgb),b=l(textureLod(m,u+vec2(1.,-1.)*px,0.).rgb),c=l(textureLod(m,u+vec2(-1.,1.)*px,0.).rgb),d=l(textureLod(m,u+px,0.).rgb),e=l(M);
 float lo=min(e,min(min(a,b),min(c,d))),hi=max(e,max(max(a,b),max(c,d)));if(hi-lo<max(.03,hi*.08)){gl_FragColor=vec4(M,1.);return;}

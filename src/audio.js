@@ -5,7 +5,7 @@ let ctx, out, lp, mus, musVol = 0.8, noise, whoosh, whooshF, drone, vol = 0.8;
 const now = () => ctx.currentTime;
 export const Sound = {
   start() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
+    if (ctx) { if (ctx.state !== 'running') ctx.resume().catch(() => {}); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
     try { ctx = new C(); } catch { ctx = null; return; }
     out = ctx.createGain(); out.gain.value = vol; lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; const c = ctx.createDynamicsCompressor(); c.threshold.value = -16; c.ratio.value = 5; lp.connect(c); mus = ctx.createGain(); mus.gain.value = musVol; mus.connect(lp); c.connect(out); out.connect(ctx.destination);

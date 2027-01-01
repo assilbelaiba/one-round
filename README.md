@@ -15,6 +15,14 @@ A 3D shooter for the browser. You fire once, and from then on **you are the bull
 | Hold W (Z on AZERTY) | Let time run | Full speed |
 | R / Esc | Restart / pause | Restart / pause |
 
+On a phone or tablet, upright or sideways:
+
+| Touch | Before you fire | As the bullet |
+|---|---|---|
+| Drag anywhere | Look | Steer |
+| Big button | Fire | Hold: full speed |
+| Hold Wait | Let time run | |
+
 - **Stars:** one round clears a level for 3, two rounds for 2, more for 1.
 - **Walls:** a black arrow means you will skip off, a red cross means you will break.
 - **Who shoots at what:** black hoods shoot at you, everyone else at the body you left behind. A bullet keeps flying after its shooter dies.
@@ -55,7 +63,7 @@ Then open http://localhost:4173. The build is one file, `dist/index.html`, which
 | The rules: who lives and who dies | `src/sim.js`, with exact maths in `src/maths.js` and `src/vec.js` |
 | How the four bosses move, shoot and break | `src/boss.js` |
 | Rooms, walls and enemies, as plain data | `src/levels.js` |
-| Time control, input and menus | `src/main.js` |
+| Time control, input and menus | `src/main.js`, with fingers in `src/touch.js` |
 | The picture (three.js) | `src/view.js`, `world.js`, `actors.js`, `fx.js`, `post.js` |
 | Sound and one song per level | `src/audio.js`, `src/songs.js` |
 | The leaderboard server | `server/scores.js`, with the database table in `supabase/migrations` |

@@ -4,6 +4,7 @@ import { health, warnings, LASTGUN, lastSpeed } from './boss.js';
 import { LEVELS, ACTS, ENDLESS } from './levels.js';
 import { View } from './view.js';
 import { steady } from './mouse.js';
+import { fingers, say } from './touch.js';
 import { prepare } from './world.js';
 import { Sound, play, music, setSong, nowPlaying, renderSong } from './audio.js';
 import { crystallise, shatter } from './crystal.js';
@@ -36,9 +37,11 @@ view.calm = save.calm; Sound.volume(save.vol); Sound.music(save.mus);
 
 // --- Input
 const mouse = { x: 0, y: 0, down: false, armed: true, fire: false, cx: 0, cy: 0, last: null, home: false }, held = new Set(); const hand = steady(); let locked = false, lockWait = 0, wKey = 'W';
+let touch = matchMedia('(pointer:coarse)').matches; const byTouch = (v) => { touch = v; body.classList.toggle('touch', v); }; byTouch(touch); // a phone or tablet. A laptop with a touch screen changes over as soon as you use the other one
+addEventListener('pointerdown', (e) => { const v = e.pointerType !== 'mouse'; if (v !== touch) byTouch(v); }, true);
 navigator.keyboard?.getLayoutMap?.().then((m) => { wKey = (m.get('KeyW') || 'w').toUpperCase(); for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey; }).catch(() => {});
 function lock(n = 0) { // hides the cursor and gives raw movement. The browser refuses for about a second after Esc, so ask again; until it agrees the plain cursor steers
-  const el = $('gl'); clearTimeout(lockWait); if (locked || !el.requestPointerLock) return;
+  const el = $('gl'); clearTimeout(lockWait); if (touch || locked || !el.requestPointerLock) return;
   const again = () => { clearTimeout(lockWait); if (n < 6) lockWait = setTimeout(() => { if (G.state === 'play') lock(n + 1); }, 350); };
   try { el.requestPointerLock()?.catch?.(again); } catch { again(); }
 }
@@ -67,6 +70,19 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => held.delete(e.code)); addEventListener('blur', () => { held.clear(); mouse.down = false; if (G.state === 'play' && !G.ended) pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play' && !G.ended) pause(); });
 const on = (...c) => c.some((x) => held.has(x));
+fingers({
+  playing: () => G.state === 'play',
+  press(id) { // says whether this finger may also steer
+    if (G.ended === 'lost' && !$('fail').hidden) { if (G.endT > 0.9) retry(); return false; } // a finger is often still tapping when you die: wait a moment before it counts
+    if (id === 't-pause') { pause(); return false; } if (id === 't-fire' && !G.sim.s.b) mouse.fire = true; return true;
+  },
+  move(dx, dy) { mouse.x += dx; mouse.y += dy; },
+  hold(fire, wait) { if (!fire) mouse.armed = true; mouse.down = fire; if (wait && !G.sim?.s.b) held.add('KeyW'); else held.delete('KeyW'); },
+});
+let filled = false; function fill() { // Android can hide the browser's own bars and turn the game sideways. An iPhone does not allow it, and an iPad leaves full screen when you drag down
+  const el = document.documentElement; if (filled || !touch || !/Android/.test(navigator.userAgent) || !el.requestFullscreen) return; filled = true;
+  el.requestFullscreen({ navigationUI: 'hidden' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => { /* not allowed inside some apps: the game works in any shape */ });
+}
 
 // --- Game state
 const G = { state: 'title', i: 1, sim: null, log: [], film: null, scale: 0.05, act: 0, phase: null, pt: 0, stop: 0, kslow: 0, ended: null, endT: 0, sinceLoad: 0, still: 0, alarm: 0 };
@@ -74,6 +90,7 @@ const level = () => (G.i === 0 ? ENDLESS : LEVELS[G.i - 1]);
 const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; if (id) $(id).querySelector('button.big,button:not(:disabled)')?.focus({ preventScroll: true }); };
 
 function start(i) {
+  fill();
   $('full')?.remove(); // the full screen message is only for the first look at the menu
   Sound.start(); setSong(i ? LEVELS[i - 1].name : 'Endless'); G.i = i; const L = level(); G.seed = i === 0 ? (Math.random() * 1e9) | 0 : 7; G.sim = new Sim(L, { seed: G.seed }); G.log = []; G.film = null; hudKey = ''; G.round = rounder(); G.endAt = 0;
   Object.assign(G, { state: 'play', phase: null, pt: 0, stop: 0, kslow: 0, still: 0, alarm: 0, ended: null, endT: 0, act: 0, scale: 0.05, sinceLoad: 0 });
@@ -147,7 +164,7 @@ function demo() {
 // --- Playing
 function playFrame(real, forced) { // forced: inputs from a test bot instead of the mouse
   const sim = G.sim, s = sim.s, look = 0.0021 * save.sens; let dyaw = -mouse.x * look, dpitch = -mouse.y * look * (save.inv ? -1 : 1); mouse.x = mouse.y = 0;
-  if (!locked && mouse.home) { const push = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.55) ** 1.4 * 7; dyaw -= push(mouse.cx) * real; dpitch -= push(mouse.cy) * real * 0.7 * (save.inv ? -1 : 1); } // no pointer lock: the screen edges keep turning (once the cursor has left the menu button and visited the middle)
+  if (!touch && !locked && mouse.home) { const push = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.55) ** 1.4 * 7; dyaw -= push(mouse.cx) * real; dpitch -= push(mouse.cy) * real * 0.7 * (save.inv ? -1 : 1); } // no pointer lock: the screen edges keep turning (once the cursor has left the menu button and visited the middle)
   const speed = Math.hypot(dyaw, dpitch) / Math.max(real, 0.004); G.act = Math.max(G.act * Math.exp(-7 * real), Math.min(1, speed / 1.6));
   const flying = s.mode === 'fly', wait = on('KeyW', 'ArrowUp'), hold = on('KeyW', 'ArrowUp') || (mouse.down && mouse.armed); let want, fire = false;
   if (G.ended) want = G.ended === 'won' ? (G.endT < 0.9 ? 0.06 : 0.3) : 0.12;
@@ -167,7 +184,7 @@ function playFrame(real, forced) { // forced: inputs from a test bot instead of 
   for (const ev of sim.events) event(ev); sim.events.length = 0;
   if (G.ended) { G.endT += real; if (G.ended === 'won' && G.endT > 2.1) return finish(); if (G.ended === 'lost' && G.endT > (s.why === 'empty' ? 0.55 : 0.45) && $('fail').hidden) { if (G.i === 0) { if (G.endT > 1.3) return finish(); } else { $('f-title').textContent = s.why === 'empty' ? 'Empty' : 'Dead'; $('f-why').textContent = (G.onFoot && ONFOOT[s.why]) || WHY[s.why]; $('fail').classList.toggle('empty', s.why === 'empty'); $('fail').hidden = false; } } }
   const fast = Math.max(0, Math.min(1, (G.scale - 0.1) / 0.9)); Sound.frame(s.b ? scale : 1, !!s.b, !!s.b && !G.ended); Tips.live(real, scale, hold);
-  view.update(sim, fxdt, real, { fast, slow: s.b && !G.ended ? 1 - Math.min(1, scale * 1.6) : 0, phase: G.phase, phaseT: G.phase === 'return' ? Math.min(1, G.pt / 0.4) : 0, win: G.ended === 'won' && view.killAt ? { p: view.killAt, t: G.endT } : null }); hud();
+  view.update(sim, fxdt, real, { fast, slow: s.b && !G.ended ? 1 - Math.min(1, scale * 1.6) : 0, phase: G.phase, phaseT: G.phase === 'return' ? Math.min(1, G.pt / 0.4) : 0, win: G.ended === 'won' && view.killAt ? { p: view.killAt, t: G.endT } : null }); hud(); if (touch) thumbs(!!s.b);
 }
 function event(ev) {
   view.handle(ev, G.sim); const s = G.sim.s; if (ev.type !== 'ceiling') play(ev.type, ev);
@@ -182,6 +199,8 @@ function event(ev) {
   if (ev.type === 'won') { G.ended = 'won'; G.endT = 0; word(s.shots === 1 ? 'One round' : 'Clear', s.shots === 1); $('word').className = 'end'; }
   if (ev.type === 'lost') { $('intro').classList.remove('on'); G.onFoot = s.mode === 'body'; G.ended = 'lost'; G.endT = 0; if (ev.why === 'empty') G.phase = 'impact'; Tips.hide(); }
 }
+
+let flew = null; function thumbs(fly) { if (fly === flew) return; flew = fly; label('t-fire', fly ? 'Speed' : 'Fire'); $('t-wait').hidden = fly; if (fly) held.delete('KeyW'); } // the same button fires and then flies you faster
 
 // --- Heads-up display
 const over = $('over'), g2 = over.getContext('2d'); let hudKey = '', popT = 0, greenT = -9999, bite = { t: -9999, loss: 0 }; const pop = (green) => { popT = performance.now(); if (green) greenT = popT; };
@@ -263,7 +282,7 @@ function bang(q, z) { // the red ! itself, with an arrow when the bullet is outs
 }
 
 // --- Tips bar: the level's hint first, then general tips while you aim; during a flight it only speaks up when something matters
-const keys = (t) => t.replaceAll('{W}', wKey);
+const keys = (t) => (touch ? say(t) : t).replaceAll('{W}', wKey);
 const GENERAL = ['Red cross in your circle: you would break on that wall. Black arrow: you would skip off it.', 'The circle around your aim is your momentum. Hits lower it, kills refill it.', 'Fly through a head for a headshot: more momentum back. Anyone with something black on his head needs two head hits. His body is easier.', 'One round earns 3 stars, two rounds 2, more than that 1.', 'Black hoods shoot at you. Everyone else shoots at your body.', 'A hood’s bullet bursts when it passes close to you, and costs almost as much as a kill gives back. Face it and break it, or stay well clear.', 'A bullet keeps flying after its shooter dies. Break it, or it still lands.', 'Hit a hood’s bullet dead centre and it flies back at him. Its sight turns green when you are lined up.', 'Small red arrows show where everyone is, even behind walls.', 'Hold the mouse still to stop and think. Time waits with you.'];
 const BOSS_TIPS = {
   giant: ['His arms swing at you when you fly close. No shoulder, no arm.', 'He stomps when you fly low, and a red ring runs over the floor. Fly above it. No knees, no stomp.', 'Once he is hurt, his eyes burn. Get behind him or behind a pillar.', 'His left hand shoots your body. His right hand shoots you.', 'After six crystals his heart opens. It moves every time you hit it: chest, back, head.'],
@@ -324,37 +343,38 @@ $('play').onclick = () => start(nextUp()); $('to-levels').onclick = () => levels
 for (const b of document.querySelectorAll('[data-back]')) b.onclick = back;
 $('resume').onclick = resume; $('restart').onclick = $('again').onclick = retry; $('quit').onclick = $('r-quit').onclick = title;
 $('next').onclick = () => start(G.i === 0 ? 0 : G.i === LEVELS.length ? 0 : G.i + 1);
-addEventListener('pointerdown', () => Sound.start(), true); addEventListener('keydown', () => Sound.start(), true);
+for (const e of ['pointerdown', 'touchend', 'click']) addEventListener(e, () => Sound.start(), true); /* iPhones only allow sound once the finger is lifted */ addEventListener('keydown', () => Sound.start(), true);
 crystallise();
-document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { shatter(b, e.clientX, e.clientY); play('smash'); } }, true); document.addEventListener('pointerover', (e) => { const b = e.target.closest?.('button'); if (b && !b.contains(e.relatedTarget)) play('hover'); }); document.querySelector('form').onsubmit = (e) => e.preventDefault();
+document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { shatter(b, e.clientX, e.clientY); play('smash'); } }, true); document.addEventListener('pointerover', (e) => { const b = e.target.closest?.('button'); if (b && !touch && !b.contains(e.relatedTarget)) play('hover'); }); document.querySelector('form').onsubmit = (e) => e.preventDefault();
 for (const [id, k, prop] of [['s-sens', 'sens', 'value'], ['s-vol', 'vol', 'value'], ['s-mus', 'mus', 'value'], ['s-tips', 'tips', 'checked'], ['s-gfx', 'gfx', 'value'], ['s-inv', 'inv', 'checked'], ['s-calm', 'calm', 'checked']]) { const el = $(id); el[prop] = save[k]; el.oninput = () => { save[k] = el.type === 'range' ? +el.value : el[prop]; view.calm = save.calm; Sound.volume(save.vol); Sound.music(save.mus); if (k === 'gfx') { save.tier = null; gfx(true); } store(); }; }
 
 // smooth: 4 draws every edge four times, 0 blends the edges of the finished picture
 // --- Graphics quality: automatic mode looks for the best picture that still runs smoothly on this screen
-const TIERS = [[1, 4, 2048], [1, 0, 2048], [0.85, 0, 1024], [0.7, 0, 1024], [0.55, 0, 1024]].map(([scale, smooth, shadow]) => ({ scale, smooth, shadow })); let tier = 0, slowT = 0, frames = 0, warm = [], goal = 1 / 57;
+const TIERS = [[1, 4, 2048], [1, 0, 2048], [0.85, 0, 1024], [0.7, 0, 1024], [0.55, 0, 1024]].map(([scale, smooth, shadow]) => ({ scale, smooth, shadow })); let tier = 0, slowT = 0, frames = 0, warm = [], goal = 1 / 57, slowest = 1 / 57; // a phone that saves its battery only shows 30 pictures a second, very evenly: a smaller picture would not help it
 const GPU = view.gpu, WEAK = /intel|swiftshader|llvmpipe|basic render|mali|adreno|powervr/i.test(GPU) && !/\barc\b/i.test(GPU); // laptops often give the browser their small chip, even when they have a strong one
-function gfx(reset) { if (reset) tier = save.gfx === 'low' ? 3 : save.gfx !== 'auto' ? 0 : save.tier?.gpu === GPU && Date.now() - save.tier.at < 6e8 ? Math.min(TIERS.length - 1, save.tier.n) : WEAK ? 1 : 0; view.setQuality(TIERS[tier]); slowT = frames = 0; }
+function gfx(reset) { if (reset) tier = save.gfx === 'low' ? 3 : save.gfx !== 'auto' ? 0 : save.tier?.gpu === GPU && Date.now() - save.tier.at < 6e8 ? Math.min(TIERS.length - 1, save.tier.n) : touch ? (/apple/i.test(GPU) ? 1 : 2) : WEAK ? 1 : 0; view.setQuality(TIERS[tier]); slowT = frames = 0; }
 function watch(real) {
   if (save.gfx !== 'auto' || G.sinceLoad < 1 || document.hidden || G.state === 'pause') return; slowT += Math.min(real, goal * 3); frames++; if (frames < 60) return; // one hiccup is not a slow computer. A smaller picture (from step 2 on) is only for a computer that really needs it
-  if (slowT / frames > (tier ? 1 / 57 : goal) && tier < TIERS.length - 1) { tier++; gfx(); G.sinceLoad = 0; save.tier = { gpu: GPU, n: tier, at: Date.now() }; store(); } slowT = frames = 0;
+  if (slowT / frames > (tier ? slowest : goal) && tier < TIERS.length - 1) { tier++; gfx(); G.sinceLoad = 0; save.tier = { gpu: GPU, n: tier, at: Date.now() }; store(); } slowT = frames = 0;
 }
 
 function size() { const d = Math.min(2, devicePixelRatio || 1); over.width = innerWidth * d; over.height = innerHeight * d; view.resize(innerWidth, innerHeight); if (G.state === 'pause') view.render(); }
 addEventListener('resize', size); size(); gfx(true);
 let last = 0;
 // --- Loading: everything that could make the game stutter later is done now, behind a bar
-const rooms = [...LEVELS.keys()].map((i) => i + 1).concat(0); let loading = true, bar = 0; $('ui').inert = true;
+// A phone only prepares what comes first, and the rest when it is needed: nobody waits half a minute for a link they just tapped
+const rooms = touch ? [nextUp()] : [...LEVELS.keys()].map((i) => i + 1).concat(0), all = rooms.length; if (touch) view.need = 1; let loading = true, bar = 0; $('ui').inert = true;
 function load() {
   const end = performance.now() + 24; view.warm(12); while (rooms.length && performance.now() < end) { const i = rooms.shift(); prepare(new Sim(i ? LEVELS[i - 1] : ENDLESS, { seed: 7 }).map, 'L' + i); }
-  bar = Math.max(bar, 0.6 * view.prepared + 0.4 * (1 - rooms.length / (LEVELS.length + 1))); const p = Math.round(bar * 100) + '%', el = $('load'); el.querySelector('u').style.width = p; el.querySelector('span').textContent = p; el.setAttribute('aria-valuenow', Math.round(bar * 100));
+  bar = Math.max(bar, 0.6 * view.prepared + 0.4 * (1 - rooms.length / all)); const p = Math.round(bar * 100) + '%', el = $('load'); el.querySelector('u').style.width = p; el.querySelector('span').textContent = p; el.setAttribute('aria-valuenow', Math.round(bar * 100));
   if (rooms.length || view.prepared < 1) return;
   view.render(); loading = false; $('ui').inert = false; G.sinceLoad = 0; el.classList.add('done'); setTimeout(() => el.remove(), 400); $('play').focus({ preventScroll: true }); greet();
 }
 function frame(t) {
   requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; const real = Math.min(0.05, Math.max(0.001, raw)); G.sinceLoad += real;
-  if (warm) { warm.push(raw); if (warm.length < 16) return; const d = warm.slice(4).sort((a, b) => a - b)[5]; goal = d < 1 / 100 ? 1 / 85 : 1 / 57; warm = null; } // before anything is drawn: how fast is this screen?
-  if (loading) return load(); if (G.manual) return; if (G.state === 'play') playFrame(real); else if (G.state !== 'pause' && G.film) G.film.frame(real);
-  if (G.state !== 'pause' || G.sinceLoad < 1) view.render(); overlay(); watch(raw);
+  if (warm) { warm.push(raw); if (warm.length < 16) return; const all = warm.slice(4).sort((a, b) => a - b), d = all[5]; goal = d < 1 / 100 ? 1 / 85 : 1 / 57; if (touch && all[0] > 1 / 40 && all[9] < 1 / 27) goal = slowest = 1 / 27; warm = null; } // before anything is drawn: how fast is this screen?
+  if (loading) return load(); if (G.manual) return; const busy = view.round < 2 && (G.state === 'title' || G.state === 'result'); if (busy) view.warm(2); if (G.state === 'play') playFrame(real); else if (G.state !== 'pause' && G.film) G.film.frame(real);
+  if (G.state !== 'pause' || G.sinceLoad < 1) view.render(); overlay(); if (busy) slowT = frames = 0; else watch(raw); // while it is still preparing, slow says nothing about the phone
 }
 for (const e of document.querySelectorAll('[data-w]')) e.textContent = wKey;
 if (/Mac/.test(navigator.platform)) $('full').firstChild.textContent = 'Ctrl + ⌘ + F'; // F11 does something else on a Mac
@@ -362,5 +382,6 @@ let greet; { // the full screen message: slides in once the page is looked at, s
   const f = $('full'), on = () => { if (!document.hidden) f.classList.add('on'); }; greet = () => { on(); document.addEventListener('visibilitychange', on); };
   f.onanimationend = () => f.remove(); matchMedia('(display-mode:fullscreen)').addEventListener('change', () => f.remove());
 }
+$('gl').addEventListener('webglcontextrestored', () => { if (performance.now() > 2e4) location.reload(); }); // a phone may take the graphics memory back while you are in another app. Progress is saved, so a fresh start is the safe way out
 title(); requestAnimationFrame(frame);
 window.__one = { G, overlay, title, view, start, playFrame, mouse, held, save, finish, DEMOS, LEVELS, ENDLESS, Sim, renderSong, nowPlaying }; // handle for the automated play tests
